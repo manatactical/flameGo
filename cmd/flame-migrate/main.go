@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/pawelmalak/flame/store"
@@ -29,10 +28,9 @@ var (
 )
 
 // Flame 2 config key -> Flame 3 settings key. Keys that are not listed either keep their
-// name or are dropped (WEATHER_API_KEY, pin*ByDefault, useOrdering, defaultTheme, which are not settings keys).
+// name or are dropped (pin*ByDefault, useOrdering, defaultTheme, which are not settings keys).
 var renames = map[string]string{
-	"customTitle": "title", "long": "lon", "isCelsius": "celsius", "isKilometer": "kilometer",
-	"unpinStoppedApps": "hideStoppedApps", "useAmericanDate": "americanDate",
+	"customTitle": "title", "unpinStoppedApps": "hideStoppedApps", "useAmericanDate": "americanDate",
 	"greetingsSchema": "greetings", "daySchema": "days", "monthSchema": "months",
 	"defaultSearchProvider": "defaultSearch", "secondarySearchProvider": "secondarySearch",
 }
@@ -248,15 +246,6 @@ func run(dir string, force bool, out io.Writer) error {
 		m := map[string]any{}
 		for k, v := range cfg {
 			m[cmp.Or(renames[k], k)] = v
-		}
-		for _, k := range []string{"lat", "lon"} { // old versions stored these as strings too
-			if str, ok := m[k].(string); ok {
-				if f, err := strconv.ParseFloat(strings.TrimSpace(str), 64); err == nil {
-					m[k] = f
-				} else {
-					delete(m, k)
-				}
-			}
 		}
 		b, _ := json.Marshal(m)
 		if err := json.Unmarshal(b, &d.Settings); err != nil {

@@ -7,9 +7,10 @@ if (h) {
     const n = new Date(), H = n.getHours()
     gt.textContent = g[H >= 18 ? 0 : H >= 12 ? 1 : H >= 6 ? 2 : 3] || 'Hello!'
     const date = 'nodate' in d ? '' : `${D[n.getDay()]}, ${'us' in d ? `${M[n.getMonth()]} ${n.getDate()}` : `${n.getDate()} ${M[n.getMonth()]}`} ${n.getFullYear()}`
-    const time = 'time' in d ? `${p(n.getHours())}:${p(n.getMinutes())}:${p(n.getSeconds())}` : ''
+    const time = 'time' in d ? `${p(n.getHours())}:${p(n.getMinutes())}` : ''
     if (dt) dt.textContent = [date, time].filter(Boolean).join(' - ')
   }
-  tick()
-  setInterval(tick, 'time' in d ? 1000 : 60000)
+  // Aligned to the minute: HIG widgets avoid a ticking clock, and the greeting only changes on the hour.
+  const loop = () => { tick(); setTimeout(loop, 60000 - Date.now() % 60000) }
+  loop()
 }

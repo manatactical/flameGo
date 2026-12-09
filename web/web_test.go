@@ -293,10 +293,6 @@ func TestStaticAndIndex(t *testing.T) {
 	if w.Header().Get("Content-Encoding") != "gzip" || !strings.Contains(w.Header().Get("Cache-Control"), "immutable") {
 		t.Fatalf("static headers: %v", w.Header())
 	}
-	w = e.do("GET", "/static/fonts/roboto-regular.woff2", "", map[string]string{"Accept-Encoding": "gzip"})
-	if w.Header().Get("Content-Type") != "font/woff2" || w.Header().Get("Content-Encoding") != "" || !strings.Contains(w.Header().Get("Cache-Control"), "immutable") {
-		t.Fatalf("font headers: %v", w.Header())
-	}
 	if w := e.do("GET", "/healthz", "", nil); w.Body.String() != "ok" {
 		t.Fatal("healthz")
 	}

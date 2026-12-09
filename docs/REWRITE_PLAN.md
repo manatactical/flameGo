@@ -36,7 +36,7 @@ All budgets hold.
   | `edit.js` (lazy) | 9.5 KB |
   | `settings.js` | 3.7 KB |
   | `edit.css` | 3.7 KB |
-- **RSS:** about 20 MiB after the page, weather and icon set have loaded.
+- **RSS:** about 20 MiB after the page and icon set have loaded.
 - **Code size:** 5,900 lines of Go/JS/CSS/HTML replace about 50,000 lines of Node/React (including the lockfile).
 
 The reference points are Homer (static files, ~7 MB image) and Glance (a single Go binary, ~10 MB). Homepage is 93 MB, Dashy 124 MB and Homarr 219 MB (GHCR manifests, 2026-12-09). Flame 3 should be in the first group **and** keep a GUI editor, which neither Homer nor Glance has.
@@ -52,8 +52,7 @@ The reference points are Homer (static files, ~7 MB image) and Glance (a single 
 | CSS | **Hand-written modern CSS**: custom properties, nesting, `@layer`, `color-mix()`, container queries, `:has()`, `100dvh`, safe-area insets, View Transitions | Themes are 3 colors; everything else is derived with `color-mix()`. | Tailwind/UnoCSS/Pico: more bytes and a build step. |
 | Drag and drop | **Hand-rolled Pointer Events** (~150 lines) with `touch-action: none` on handles, long-press on touch, FLIP animation | Works on iOS and Android. Native HTML5 DnD does not work reliably on iOS touch. | SortableJS (~10 KB) is the fallback if the hand-rolled version misbehaves. gridstack (~30 KB) is not needed (§6). |
 | Auth | **`PASSWORD` / `PASSWORD_FILE` env**, compared constant-time; session = **HMAC-SHA256 signed cookie** (`HttpOnly; SameSite=Lax; Secure` behind TLS); in-memory login rate limiter; Origin check on mutating requests | ~60 lines of stdlib. Fixes today's issues: a plain `==` compare and a JWT in `localStorage` that any XSS can steal. | JWT libraries, bcrypt/argon2 (no stored hash is needed: the password comes from the env). |
-| Weather | **Open-Meteo** (no API key) + its geocoding API to pick a city | Removes the WeatherAPI key signup. CC BY 4.0, so show an attribution line. | WeatherAPI.com (key required). |
-| Live updates | **None.** Weather and discovery are cached server-side; the page refetches on load or focus | No WebSocket library, no long-lived connections through reverse proxies. SSE (~30 lines) can be added later if cross-device refresh is asked for. | `ws` |
+| Live updates | **None.** Discovery is cached server-side; the page refetches on load or focus | No WebSocket library, no long-lived connections through reverse proxies. SSE (~30 lines) can be added later if cross-device refresh is asked for. | `ws` |
 | Docker / K8s discovery | **Raw HTTP** over the unix socket (`/containers/json?filters=`) and to the in-cluster API (`/apis/networking.k8s.io/v1/ingresses`, service-account token + CA) | Drops `@kubernetes/client-node` and any Docker SDK. | SDKs |
 | Image | **`FROM scratch`**: the binary, CA certs copied from the builder, `time/tzdata` blank-imported (+~450 KB), `USER 65532` | Smallest possible image. | distroless/static (+2 MB), alpine (+5–7 MB) |
 
@@ -63,13 +62,13 @@ The reference points are Homer (static files, ~7 MB image) and Glance (a single 
 
 ```
 flame (single binary, :5005)
-├── GET /            → html/template: header, search, weather, apps, bookmarks (public items only, unless logged in)
+├── GET /            → html/template: header, search, apps, bookmarks (public items only, unless logged in)
 ├── GET /settings    → html/template: forms (native <form> + <dialog>), progressively enhanced
 ├── /static/*        → embedded CSS/JS/icons, immutable cache headers, pre-gzipped at build
 ├── /uploads/*       → data/uploads, served with CSP sandbox + nosniff (SVG uploads must not run script)
 ├── /api/*           → JSON API, used by edit mode and settings
 ├── GET /healthz     → for Docker HEALTHCHECK and k8s probes
-└── background: weather ticker (15 min), discovery cache (30 s TTL)
+└── background: discovery cache (30 s TTL)
 data/ (volume, same path /app/data as today)
 ├── flame.json       → everything: settings, layout, apps, categories, bookmarks, queries, custom themes
 ├── flame.css        → user CSS (kept as a file so it can be edited directly)
@@ -85,7 +84,6 @@ main.go              config from env, wiring, graceful shutdown
 store/               types, load/save, migrations, validation
 web/                 handlers, auth, templates/, static/
 discover/            docker.go, kubernetes.go, traefik.go (label parsing)
-weather/             open-meteo client + WMO code → icon map
 icons/               mdi lookup, remote icon cache
 cmd/flame-migrate/   Flame 2.x importer (§9)
 ```
@@ -119,7 +117,7 @@ cmd/flame-migrate/   Flame 2.x importer (§9)
 ## 5. UI/UX
 
 **View mode (default, everyone).** One page, no JS needed to read it.
-- Header: greeting + date/time (the clock is the only always-on JS, ~300 B), weather chip.
+- Header: greeting + date/time (the clock is the only always-on JS, ~300 B).
 - Search bar: autofocus (configurable), prefix providers (`/g`, `/yt`, … plus custom ones), local filter of apps/bookmarks as you type, Enter opens the first match.
 - Apps: icon cards in a responsive grid; the description shows as a subtitle.
 - Bookmark categories: cards in a masonry-like grid (CSS columns or grid + container queries).
@@ -133,7 +131,7 @@ cmd/flame-migrate/   Flame 2.x importer (§9)
 - Every change is saved immediately via the API, with an Undo toast for the last change (no "Save" button to forget).
 - "Done" exits edit mode.
 
-**Settings page.** Grouped forms: General (title, search, behaviour), Appearance (theme gallery with live preview, theme editor with 3 color pickers, custom CSS textarea), Weather (city search via Open-Meteo geocoding, units), Integrations (Docker / Kubernetes toggles and host), Search providers (CRUD), Data (export JSON, import JSON, Flame 2 import instructions), Session (logout).
+**Settings page.** Grouped forms: General (title, search, behaviour), Appearance (theme gallery with live preview, theme editor with 3 color pickers, custom CSS textarea), Integrations (Docker / Kubernetes toggles and host), Search providers (CRUD), Data (export JSON, import JSON, Flame 2 import instructions), Session (logout).
 
 **Mobile (first-class, not an afterthought).**
 - Layout: one column under ~600 px; apps become a 3–4 column icon grid like a phone home screen; categories become collapsible accordions.
@@ -170,7 +168,6 @@ Kept (✓), changed (~) or dropped (✗) relative to Flame 2.4:
 | `useOrdering` (createdAt/name/orderId) | ✗ manual order + "Sort A→Z" action |
 | Search: 12 built-in providers, custom providers, default/secondary provider, local search, same-tab options | ✓ |
 | Greeting / day / month schemas, American date, show time, hide header/date | ✓ |
-| Weather (temp, condition, humidity, wind, km/mi, °C/°F) | ~ Open-Meteo, no API key; city picker instead of raw lat/long |
 | 16 built-in themes + custom themes (3 colors) | ✓ ported 1:1 |
 | Custom CSS | ✓ |
 | Docker labels `flame.name/url/icon/type`, `;`-separated multiples, Traefik v1/v2 rule fallback, `unpinStoppedApps` | ✓ same labels; `unpinStoppedApps` → `hideStoppedApps` |
@@ -179,7 +176,6 @@ Kept (✓), changed (~) or dropped (✗) relative to Flame 2.4:
 | Password auth, session duration choice | ✓ cookie instead of JWT |
 | Docker secrets | ~ `PASSWORD_FILE` (any `*_FILE` env) |
 | Automatic DB backup per version | ~ `flame.json.bak` before every schema migration |
-| WebSocket weather push | ✗ (polling on load) |
 | Default password baked into the image (`flame_password`) | ✗ No default. Without `PASSWORD` the page works read-only and logs a warning. |
 
 **Env vars:** `PASSWORD`, `PASSWORD_FILE`, `SECRET` (optional; otherwise `data/.secret`), `PORT` (5005), `DATA_DIR` (`/app/data`), `DOCKER_HOST`, `TZ`. `NODE_ENV` and `VERSION` go away (the version is embedded at build time with `-ldflags`).
@@ -198,7 +194,6 @@ Users mount the same `/app/data` volume. On start, Flame 3:
 
 **Breaking changes to document in release notes:**
 - The JSON API is new: anything scripting against `/api/*` must update. Old `Authorization-Flame` tokens are invalid.
-- WeatherAPI key → Open-Meteo, and lat/long carry over.
 - The image runs as non-root UID 65532:
   - Existing volumes owned by root need a one-time `chown -R 65532 /path/to/data`, or `user: "0:0"` in compose.
   - Docker discovery needs `group_add: [<docker GID>]`, or a docker-socket-proxy (recommended).
@@ -225,7 +220,6 @@ Each phase ends with something that runs, plus a `→ verify` check.
 - Templates: header, search, apps, bookmarks; public/private filtering.
 - CSS: base, layout grid, 16 ported themes, custom CSS injection, light/dark.
 - JS: search (port `searchParser` + 12 providers, with a table-driven Go test for the prefix rules mirrored by a tiny JS self-check), clock/greeting.
-- Weather: Open-Meteo ticker, WMO code → icon/label map, °C/°F, km/mi.
 - Icons: the mdi resolver; bare names read as `mdi:`.
 - → verify: the page renders with JS disabled; the Lighthouse performance score is 100; byte budgets from §1 are checked by a CI script.
 
@@ -264,3 +258,5 @@ Total: roughly 2–3 weeks of focused work.
 ## 12. Out of scope for 3.0 (name now, decide later)
 
 Multiple pages/tabs, multi-user, per-user layouts, status checks (ping) on app cards, service widgets (Plex, Sonarr, …), i18n beyond the user-defined greeting/day/month schemas, YAML config mode for GitOps users (the JSON file already allows `cp`-based provisioning).
+
+Note: the weather feature (widget, Open-Meteo client, geocoding, settings) was removed from v3.

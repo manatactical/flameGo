@@ -11,44 +11,7 @@ import (
 	"strconv"
 
 	"github.com/pawelmalak/flame/store"
-	"github.com/pawelmalak/flame/weather"
 )
-
-func (s *Server) getWeather(w http.ResponseWriter, r *http.Request) {
-	c, ok := s.weather.Current()
-	if !ok {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	label, icon := weather.Describe(c.Code, c.IsDay)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"tempC": c.TempC, "humidity": c.Humidity, "cloud": c.Cloud, "windKmh": c.WindKmh,
-		"isDay": c.IsDay, "label": label, "icon": icon, "updated": c.Updated,
-	})
-}
-
-func (s *Server) geocode(w http.ResponseWriter, r *http.Request) (any, error) {
-	q := r.URL.Query().Get("q")
-	if q == "" {
-		return nil, &apiErr{http.StatusBadRequest, "q is required"}
-	}
-	places, err := weather.Geocode(r.Context(), q)
-	if err != nil {
-		return nil, &apiErr{http.StatusBadGateway, "geocoding failed"}
-	}
-	type place struct {
-		Name    string  `json:"name"`
-		Country string  `json:"country"`
-		Admin1  string  `json:"admin1"`
-		Lat     float64 `json:"lat"`
-		Lon     float64 `json:"lon"`
-	}
-	out := make([]place, len(places))
-	for i, p := range places {
-		out[i] = place{p.Name, p.Country, p.Admin1, p.Lat, p.Lon}
-	}
-	return out, nil
-}
 
 func (s *Server) searchIcons(w http.ResponseWriter, r *http.Request) (any, error) {
 	out := s.icons.Search(r.URL.Query().Get("q"), 60)
@@ -77,6 +40,9 @@ func (s *Server) flameCSS(w http.ResponseWriter, r *http.Request) {
 func (s *Server) manifest(w http.ResponseWriter, r *http.Request) {
 	st := s.store.Get()
 	bg, _, _, _ := resolveTheme(st.Settings.Theme, st.Themes)
+	if bg == "" { // Automatic: a manifest cannot follow the OS, so pick the dark splash
+		bg = "#000000"
+	}
 	icon := func(name, size, purpose string) map[string]string {
 		return map[string]string{"src": s.assetURL(name), "sizes": size, "type": "image/png", "purpose": purpose}
 	}

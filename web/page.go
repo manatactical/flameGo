@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"html/template"
-	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/pawelmalak/flame/discover"
 	"github.com/pawelmalak/flame/store"
-	"github.com/pawelmalak/flame/weather"
 )
 
 //go:embed themes.json
@@ -39,6 +37,8 @@ var builtinThemes = func() map[string]store.Theme {
 	for _, t := range f.Themes {
 		m[t.Name] = store.Theme{Name: t.Name, Background: t.Colors.Background, Primary: t.Colors.Primary, Accent: t.Colors.Accent}
 	}
+	// Automatic follows the OS and is styled by app.css; these colors only feed the settings gallery.
+	m["auto"] = store.Theme{Name: "auto", Background: "#000000", Primary: "#ffffff", Accent: "#0091ff"}
 	return m
 }()
 
@@ -53,16 +53,18 @@ var builtinQueries = func() []store.Query {
 var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{3,8}$`)
 
 // resolveTheme returns bg, fg, accent and the color-scheme. Custom themes win over built-ins;
-// an unknown theme or a malformed color falls back to tron.
+// an unknown theme falls back to Automatic, a malformed color to tron's. Automatic returns empty
+// colors: the page then sets no --bg/--fg/--accent and app.css picks them with light-dark().
 func resolveTheme(name string, custom []store.Theme) (bg, fg, accent, scheme string) {
 	t, ok := builtinThemes[name]
 	for _, c := range custom {
 		if c.Name == name {
 			t, ok = c, true
+			name = "" // a custom theme can reuse the name "auto"
 		}
 	}
-	if !ok {
-		t = builtinThemes["tron"]
+	if name == "auto" || !ok {
+		return "", "", "", "light dark"
 	}
 	pick := func(v, def string) string {
 		if hexColor.MatchString(v) {
@@ -108,21 +110,16 @@ type sec struct {
 	Open bool // categories start expanded (up to 3 of them; more collapse on phones)
 }
 
-type chip struct {
-	Label, Temp, Extra string
-	Icon               template.HTML
-}
-
 type pageView struct {
 	Title, BG, FG, Accent, Scheme string
 	Auth                          bool
 	S                             store.Settings
 	Sections                      []sec
 	Greeting, DateTime            string
-	Weather                       *chip
 	Cfg                           template.JS
 	CSSVer                        string
-	Edit, Search                  template.HTML
+	Edit, Gear, Search            template.HTML
+	Empty                         bool
 }
 
 func split(s string) []string { return strings.Split(s, ";") }
@@ -159,35 +156,9 @@ func headerText(s store.Settings, now time.Time) (greeting, dateTime string) {
 		}
 	}
 	if s.ShowTime {
-		parts = append(parts, now.Format("15:04:05"))
+		parts = append(parts, now.Format("15:04"))
 	}
 	return greeting, strings.Join(parts, " - ")
-}
-
-func (s *Server) weatherChip(st store.Settings) *chip {
-	c, ok := s.weather.Current()
-	if !ok {
-		return nil
-	}
-	label, icon := weather.Describe(c.Code, c.IsDay)
-	temp := fmt.Sprintf("%.0f°C", c.TempC)
-	if !st.Celsius {
-		temp = fmt.Sprintf("%.0f°F", c.TempC*9/5+32)
-	}
-	var extra string
-	switch st.WeatherData {
-	case "humidity":
-		extra = fmt.Sprintf("%d%% humidity", c.Humidity)
-	case "wind":
-		if st.Kilometer {
-			extra = fmt.Sprintf("%.0f km/h wind", c.WindKmh)
-		} else {
-			extra = fmt.Sprintf("%.0f mph wind", math.Round(c.WindKmh*0.621371))
-		}
-	default:
-		extra = fmt.Sprintf("%d%% cloud", c.Cloud)
-	}
-	return &chip{Label: label, Temp: temp, Extra: extra, Icon: s.icons.Render(icon)}
 }
 
 func (s *Server) searchCfg(d store.Data) template.JS {
@@ -206,7 +177,7 @@ func (s *Server) build(r *http.Request) pageView {
 	d, auth := s.dataFor(r), s.auth.authenticated(r)
 	st := d.Settings
 	v := pageView{Title: st.Title, Auth: auth, S: st, CSSVer: s.cssVersion(),
-		Edit: s.icons.Render("cog"), Search: s.icons.Render("magnify")}
+		Edit: s.icons.Render("square-edit-outline"), Gear: s.icons.Render("cog-outline"), Search: s.icons.Render("magnify")}
 	v.BG, v.FG, v.Accent, v.Scheme = resolveTheme(st.Theme, d.Themes)
 
 	apps := make([]item, 0, len(d.Apps))
@@ -260,7 +231,6 @@ func (s *Server) build(r *http.Request) pageView {
 				continue
 			}
 			v.Greeting, v.DateTime = headerText(st, time.Now())
-			v.Weather = s.weatherChip(st)
 		case "search":
 			if st.HideSearch {
 				continue
@@ -278,6 +248,7 @@ func (s *Server) build(r *http.Request) pageView {
 		}
 		v.Sections = append(v.Sections, sc)
 	}
+	v.Empty = len(apps) == 0 && len(cats) == 0
 	v.Cfg = s.searchCfg(d)
 	return v
 }

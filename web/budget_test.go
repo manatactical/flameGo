@@ -46,7 +46,7 @@ func TestByteBudget(t *testing.T) {
 
 // Edit mode and the settings page load on demand, so they get their own budgets.
 func TestEditBudget(t *testing.T) {
-	for f, max := range map[string]int{"static/edit.js": 15 * 1024, "static/settings.js": 10 * 1024, "static/edit.css": 6 * 1024} {
+	for f, max := range map[string]int{"static/edit.js": 15 * 1024, "static/settings.js": 10 * 1024, "static/edit.css": 6 * 1024, "static/settings.css": 6 * 1024} {
 		if n := gzSize(t, f); n > max {
 			t.Errorf("%s is %d B gz, budget %d", f, n, max)
 		} else {

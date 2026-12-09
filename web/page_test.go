@@ -44,7 +44,7 @@ func TestIndex(t *testing.T) {
 	}
 	c := e.login()
 	seed(t, e, c)
-	e.call(c, "PUT", "/api/settings", `{"title":"My <Home>","theme":"paper","greetings":"E;A;M;N","days":"Sun;Mon;Tue;Wed;Thu;Fri;Sat","months":"Jan;Feb;Mar;Apr;May;Jun;Jul;Aug;Sep;Oct;Nov;Dec","weatherData":"cloud","dockerApps":true,"defaultSearch":"l","secondarySearch":"d"}`)
+	e.call(c, "PUT", "/api/settings", `{"title":"My <Home>","theme":"paper","greetings":"E;A;M;N","days":"Sun;Mon;Tue;Wed;Thu;Fri;Sat","months":"Jan;Feb;Mar;Apr;May;Jun;Jul;Aug;Sep;Oct;Nov;Dec","dockerApps":true,"defaultSearch":"l","secondarySearch":"d"}`)
 	e.call(c, "POST", "/api/themes", `{"name":"mine","background":"#101010","primary":"#eeeeee","accent":"#ff0000"}`)
 
 	anon := e.do("GET", "/", "", nil).Body.String()
@@ -73,7 +73,7 @@ func TestIndex(t *testing.T) {
 	}
 
 	// custom theme + custom CSS
-	e.call(c, "PUT", "/api/settings", `{"title":"T","theme":"mine","greetings":"a;b;c;d","weatherData":"cloud"}`)
+	e.call(c, "PUT", "/api/settings", `{"title":"T","theme":"mine","greetings":"a;b;c;d"}`)
 	if p := e.do("GET", "/", "", nil).Body.String(); !strings.Contains(p, "--bg:#101010") || !strings.Contains(p, "color-scheme:dark") || strings.Contains(p, "/flame.css") {
 		t.Error("custom theme not applied, or flame.css linked without a file")
 	}
@@ -90,7 +90,7 @@ func TestIndex(t *testing.T) {
 func TestHeaderText(t *testing.T) {
 	st := store.Settings{Greetings: "E;A;M;N", Days: "Sun;Mon;Tue;Wed;Thu;Fri;Sat", Months: "Jan;Feb;Mar;Apr;May;Jun;Jul;Aug;Sep;Oct;Nov;Dec", ShowTime: true}
 	now := time.Date(2026, 12, 9, 7, 5, 9, 0, time.UTC) // Wednesday
-	if g, d := headerText(st, now); g != "M" || d != "Wed, 9 Dec 2026 - 07:05:09" {
+	if g, d := headerText(st, now); g != "M" || d != "Wed, 9 Dec 2026 - 07:05" {
 		t.Errorf("got %q %q", g, d)
 	}
 	st.AmericanDate, st.ShowTime = true, false
@@ -114,7 +114,7 @@ func TestManifestAndPWA(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
 		t.Fatalf("manifest is not valid JSON: %v", err)
 	}
-	if m.Name != "Flame" || m.ThemeColor != "#14181D" || len(m.Icons) != 3 {
+	if m.Name != "Flame" || m.ThemeColor != "#000000" || len(m.Icons) != 3 {
 		t.Errorf("unexpected manifest: %+v", m)
 	}
 	for _, i := range m.Icons {
@@ -124,12 +124,6 @@ func TestManifestAndPWA(t *testing.T) {
 	}
 	if sw := e.do("GET", "/sw.js", "", nil); sw.Code != 200 || sw.Header().Get("Cache-Control") != "no-cache" {
 		t.Errorf("sw.js: %d %q", sw.Code, sw.Header().Get("Cache-Control"))
-	}
-	if w := e.do("GET", "/api/weather", "", nil); w.Code != 204 {
-		t.Errorf("weather without location: %d", w.Code)
-	}
-	if w := e.do("GET", "/api/geocode?q=x", "", nil); w.Code != 401 {
-		t.Errorf("geocode needs auth: %d", w.Code)
 	}
 	c := e.login()
 	if w := e.call(c, "GET", "/api/icons?q=docker", ""); w.Code != 200 || !strings.Contains(w.Body.String(), `"docker"`) {
@@ -151,8 +145,8 @@ func TestSettingsPage(t *testing.T) {
 		t.Fatalf("logged in: %d %q", w.Code, w.Header().Get("Cache-Control"))
 	}
 	body := w.Body.String()
-	for _, want := range []string{`id="general"`, `id="appearance"`, `id="weather"`, `id="search"`, `id="integrations"`, `id="data"`, `id="session"`,
-		"pawelmalak/flame:migrate", "flame.pawelmalak/name", "docker-socket-proxy", "9.9.9", `"custom":[{"name":"mine"`, `"builtin":[`, "/static/settings.js?v=", "/static/edit.css?v="} {
+	for _, want := range []string{`id="general"`, `id="appearance"`, `id="search"`, `id="integrations"`, `id="data"`, `id="session"`,
+		"pawelmalak/flame:migrate", "flame.pawelmalak/name", "docker-socket-proxy", "9.9.9", `"custom":[{"name":"mine"`, `"builtin":[`, "/static/settings.js?v=", "/static/edit.css?v=", "/static/settings.css?v=", `role="switch"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("settings page lacks %q", want)
 		}
@@ -179,5 +173,42 @@ func TestEditHooks(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("home page lacks %q", want)
 		}
+	}
+}
+
+func TestAutoTheme(t *testing.T) {
+	e := newEnv(t, "pw")
+	p := e.do("GET", "/", "", nil).Body.String()
+	if strings.Contains(p, "--bg:") || !strings.Contains(p, "color-scheme:light dark") || strings.Count(p, `name="theme-color"`) != 2 {
+		t.Error("the default theme must be Automatic: no inline colors, light and dark theme-color")
+	}
+	if !strings.Contains(p, "data-add") {
+		t.Error("an empty page must offer Add app")
+	}
+	if bg, _, _, scheme := resolveTheme("nope", nil); bg != "" || scheme != "light dark" {
+		t.Errorf("unknown theme should fall back to Automatic, got %q %q", bg, scheme)
+	}
+	if bg, _, _, _ := resolveTheme("tron", nil); bg != "#14181D" {
+		t.Errorf("tron: %q", bg)
+	}
+}
+
+func TestSectionTitles(t *testing.T) {
+	e := newEnv(t, "pw")
+	c := e.login()
+	seed(t, e, c)
+	body := func() string { return e.do("GET", "/", "", nil).Body.String() }
+	if p := body(); !strings.Contains(p, `id="h-apps">Applications<`) || !strings.Contains(p, `id="h-bm">Bookmarks<`) {
+		t.Error("default section titles missing")
+	}
+	w := e.call(c, "PUT", "/api/layout", `[{"id":"apps","kind":"apps","span":"full","title":"  My <tools> "},{"id":"bookmarks","kind":"bookmarks","span":"full"}]`)
+	if w.Code != 200 {
+		t.Fatalf("layout: %d %s", w.Code, w.Body)
+	}
+	if p := body(); !strings.Contains(p, `id="h-apps">My &lt;tools&gt;<`) || !strings.Contains(p, `id="h-bm">Bookmarks<`) {
+		t.Error("custom title not rendered (escaped and trimmed), or the other section lost its default")
+	}
+	if w := e.call(c, "PUT", "/api/layout", `[{"id":"apps","kind":"apps","span":"full","title":"`+strings.Repeat("x", 41)+`"}]`); w.Code != 400 {
+		t.Errorf("41-char title: %d", w.Code)
 	}
 }

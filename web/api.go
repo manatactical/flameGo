@@ -96,11 +96,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) (any, error
 	if err := decode(w, r, &v, maxJSON); err != nil {
 		return nil, err
 	}
-	old := s.store.Get().Settings
 	err := s.store.Update(func(d *store.Data) error { d.Settings = v; return nil })
-	if err == nil && (old.Lat != v.Lat || old.Lon != v.Lon) {
-		s.weather.Refresh()
-	}
 	return v, err
 }
 

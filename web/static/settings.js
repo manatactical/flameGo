@@ -27,24 +27,13 @@ async function api(method, url, body, type = 'application/json') {
 }
 const run = fn => async (...a) => { try { await fn(...a) } catch (e) { toast(e.message, 1) } }
 
-// ---------- groups
-const panels = $$('.pn'), links = $$('.stn a'), sel = $('.stsel')
-function show(id) {
-  if (!panels.some(p => p.id === id)) id = 'general'
-  panels.forEach(p => { p.hidden = p.id !== id })
-  links.forEach(a => a.toggleAttribute('aria-current', a.hash === '#' + id))
-  sel.value = id
-  history.replaceState(null, '', '#' + id)
-}
-links.forEach(a => { a.onclick = e => { e.preventDefault(); show(a.hash.slice(1)) } })
-sel.onchange = () => show(sel.value)
-addEventListener('hashchange', () => show(location.hash.slice(1)))
-show(location.hash.slice(1))
-
 // ---------- plain settings forms
 const save = run(async () => { await api('PUT', '/api/settings', S); toast('Saved') })
 const collect = f => {
-  for (const el of f.elements) if (el.name) S[el.name] = el.type === 'checkbox' ? el.checked : ['lat', 'lon'].includes(el.name) ? +el.value : el.value
+  for (const el of f.elements) {
+    if (!el.name) continue
+    S[el.name] = el.type === 'checkbox' ? el.checked : el.value
+  }
 }
 $$('form[data-s]').forEach(f => { f.onsubmit = e => { e.preventDefault(); collect(f); save() } })
 
@@ -58,7 +47,15 @@ const isLight = bg => { const [r, g, b] = rgb(bg); return .299 * r + .587 * g + 
 
 const tf = $('#tf'), sws = $('#sws'), del = $('#del-theme')
 let cur = S.theme
-const themes = () => [...D.themes.builtin, ...D.themes.custom.map(t => ({ ...t, custom: 1 }))]
+const themes = () => [...D.themes.builtin.filter(t => t.name === 'auto'), ...D.themes.builtin.filter(t => t.name !== 'auto'), ...D.themes.custom.map(t => ({ ...t, custom: 1 }))]
+const dark = matchMedia('(prefers-color-scheme: dark)')
+// Automatic must have no inline colors: app.css detects it by their absence and follows the system.
+function clear() {
+  for (const v of ['--bg', '--fg', '--accent']) root.style.removeProperty(v)
+  root.style.colorScheme = 'light dark'
+  $('meta[name=theme-color]').content = dark.matches ? '#000000' : '#f2f2f7'
+  $('#contrast').textContent = ''
+}
 function paint(bg, fg, ac) {
   root.style.cssText = `--bg:${bg};--fg:${fg};--accent:${ac};color-scheme:${isLight(bg) ? 'light' : 'dark'}`
   $('meta[name=theme-color]').content = bg
@@ -66,10 +63,12 @@ function paint(bg, fg, ac) {
   c.className = r < 4.5 ? 'warn' : ''
   c.textContent = r < 4.5 ? `Low contrast (${r.toFixed(1)}:1). Text may be hard to read, aim for 4.5:1 or more.` : `Contrast ${r.toFixed(1)}:1`
 }
+const swatch = t => t.name === 'auto' ? '<i class=sp><b style="background:#f2f2f7;color:#000">Aa</b><b style="background:#000;color:#fff">Aa</b></i>'
+  : `<i style="background:${esc(t.background)};color:${esc(t.primary)};--ac:${esc(t.accent)}">Aa</i>`
 function drawThemes() {
-  sws.innerHTML = themes().map(t => `<button type=button class=sw data-n="${esc(t.name)}" aria-pressed=${t.name === cur}
-style="background:${esc(t.background)};color:${esc(t.primary)};--ac:${esc(t.accent)}"><i>Aa</i><span>${esc(t.name)}${t.custom ? ' (custom)' : ''}</span></button>`).join('')
+  sws.innerHTML = themes().map(t => `<button type=button class=sw data-n="${esc(t.name)}" aria-pressed=${t.name === cur}>${swatch(t)}<span>${t.name === 'auto' ? 'Automatic' : esc(t.name) + (t.custom ? ' (custom)' : '')}</span></button>`).join('')
 }
+const preview = () => { const c = tf.elements; cur === 'auto' ? clear() : paint(c.background.value, c.primary.value, c.accent.value) }
 function pick(t) {
   cur = t.name
   const c = tf.elements
@@ -78,11 +77,11 @@ function pick(t) {
   c.primary.value = hex6(t.primary)
   c.accent.value = hex6(t.accent)
   del.hidden = !t.custom
-  paint(c.background.value, c.primary.value, c.accent.value)
   drawThemes()
+  preview()
 }
 sws.onclick = e => { const b = e.target.closest('[data-n]'); if (b) pick(themes().find(t => t.name === b.dataset.n)) }
-tf.oninput = () => { const c = tf.elements; paint(c.background.value, c.primary.value, c.accent.value) }
+tf.oninput = () => { const c = tf.elements; paint(c.background.value, c.primary.value, c.accent.value) } // editing colors previews them, even from Automatic
 $('#save-theme').onclick = () => { S.theme = cur; save() }
 tf.onsubmit = run(async e => {
   e.preventDefault()
@@ -94,42 +93,29 @@ tf.onsubmit = run(async e => {
   drawThemes()
   toast('Theme saved. Choose “Use this theme” to switch to it.')
 })
-del.onclick = run(async () => {
+const dcf = $('#del-cf')
+del.onclick = () => { dcf.hidden = false; $('#del-no').focus() }
+$('#del-no').onclick = () => { dcf.hidden = true; del.focus() }
+$('#del-yes').onclick = run(async () => {
   const n = tf.elements.name.value
-  if (!confirm(`Delete the theme “${n}”?`)) return
+  dcf.hidden = true
   await api('DELETE', '/api/themes/' + encodeURIComponent(n))
   D.themes.custom = D.themes.custom.filter(t => t.name !== n)
-  if (S.theme === n) { S.theme = 'tron'; await api('PUT', '/api/settings', S) }
-  pick(themes().find(t => t.name === S.theme) || D.themes.builtin[0])
+  if (S.theme === n) { S.theme = 'auto'; await api('PUT', '/api/settings', S) }
+  pick(themes().find(t => t.name === S.theme) || themes()[0])
   toast('Theme deleted')
 })
 $('#cf').onsubmit = run(async e => { e.preventDefault(); await api('PUT', '/api/css', $('#css').value, 'text/css'); toast('CSS saved') })
 {
-  const t = themes().find(t => t.name === cur) || themes().find(t => t.name === 'tron')
+  const t = themes().find(t => t.name === cur) || themes()[0]
   cur = t.name
   const c = tf.elements
   c.background.value = hex6(t.background); c.primary.value = hex6(t.primary); c.accent.value = hex6(t.accent)
   c.name.value = t.custom ? t.name : ''
   del.hidden = !t.custom
   drawThemes()
-  paint(c.background.value, c.primary.value, c.accent.value)
+  preview()
 }
-
-// ---------- weather
-const wr = $('#w-res'), wf = $('#w-res').closest('section').querySelector('form')
-const where = () => { $('#w-cur').textContent = S.weatherCity ? `${S.weatherCity} (${S.lat.toFixed(2)}, ${S.lon.toFixed(2)})` : 'not set' }
-const setPlace = (city, lat, lon) => { wf.elements.weatherCity.value = city; wf.elements.lat.value = lat; wf.elements.lon.value = lon; collect(wf); where(); return save() }
-const geocode = run(async () => {
-  const v = $('#w-q').value.trim()
-  if (!v) return
-  const r = await api('GET', '/api/geocode?q=' + encodeURIComponent(v))
-  wr.innerHTML = r.length ? r.map((p, i) => `<li><button type=button data-i="${i}">${esc([p.name, p.admin1, p.country].filter(Boolean).join(', '))}</button></li>`).join('') : '<li>No places found</li>'
-  wr.onclick = e => { const b = e.target.closest('[data-i]'); if (b) { const p = r[b.dataset.i]; wr.innerHTML = ''; setPlace(p.name, p.lat, p.lon) } }
-})
-$('#w-go').onclick = geocode
-$('#w-q').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); geocode() } }
-$('#w-clear').onclick = () => setPlace('', 0, 0)
-where()
 
 // ---------- search providers
 const qf = $('#qf'), qs = $('#qs')
@@ -154,7 +140,12 @@ qs.onclick = run(async e => {
     $('#q-save').textContent = 'Save provider'
     $('#q-cancel').hidden = false
     qf.elements.name.focus()
-  } else if (confirm('Delete this provider?')) {
+  } else if (!b.dataset.armed) {
+    b.dataset.armed = 1
+    b.textContent = 'Confirm delete'
+    toast('Press Delete again to remove this provider')
+    setTimeout(() => { delete b.dataset.armed; b.textContent = 'Delete' }, 4000)
+  } else {
     const q = D.queries.custom[b.dataset.d]
     await api('DELETE', '/api/queries/' + encodeURIComponent(q.prefix))
     D.queries.custom.splice(b.dataset.d, 1)
@@ -174,13 +165,20 @@ qf.onsubmit = run(async e => {
 drawQ()
 
 // ---------- data and session
+let imp
 $('#imp-go').onclick = run(async () => {
   const f = $('#imp').files[0]
   if (!f) throw new Error('Choose a flame.json file first')
   const raw = await f.text()
   JSON.parse(raw)
-  if (!confirm('Replace ALL current data with this file? This cannot be undone.')) return
-  await api('POST', '/api/import', raw)
+  $('#imp-cf').hidden = false
+  $('#imp-no').focus()
+  imp = raw
+})
+$('#imp-no').onclick = () => { $('#imp-cf').hidden = true; $('#imp-go').focus() }
+$('#imp-yes').onclick = run(async () => {
+  $('#imp-cf').hidden = true
+  await api('POST', '/api/import', imp)
   toast('Imported. Reloading…')
   setTimeout(() => location.reload(), 800)
 })

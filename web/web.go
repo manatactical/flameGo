@@ -18,7 +18,6 @@ import (
 	"github.com/pawelmalak/flame/discover"
 	"github.com/pawelmalak/flame/icons"
 	"github.com/pawelmalak/flame/store"
-	"github.com/pawelmalak/flame/weather"
 )
 
 //go:embed templates
@@ -42,10 +41,8 @@ type Server struct {
 	uploads *os.Root
 	mux     *http.ServeMux
 	icons   *icons.Resolver
-	weather *weather.Service
 	// discover is a field so tests can fake Docker/Kubernetes.
 	discover func(context.Context, discover.Options) []discover.App
-	stop     context.CancelFunc
 }
 
 type apiErr struct {
@@ -80,19 +77,11 @@ func New(st *store.Store, c Config) (*Server, error) {
 	}
 	s.icons = icons.New(filepath.Join(c.Dir, "icons"))
 	s.discover = new(discover.Cache).Get
-	s.weather = weather.New()
-	var ctx context.Context
-	ctx, s.stop = context.WithCancel(context.Background())
-	go s.weather.Run(ctx, func() (float64, float64, bool) {
-		st := s.store.Get().Settings
-		return st.Lat, st.Lon, st.Lat != 0 || st.Lon != 0
-	})
 	s.routes()
 	return s, nil
 }
 
 func (s *Server) Close() error {
-	s.stop()
 	return s.uploads.Close()
 }
 
@@ -144,8 +133,6 @@ func (s *Server) routes() {
 		return map[string]bool{"authenticated": s.auth.authenticated(r)}, nil
 	})
 	pub("GET /api/data", s.getData)
-	m.HandleFunc("GET /api/weather", s.getWeather)
-	prot("GET /api/geocode", s.geocode)
 	prot("GET /api/icons", s.searchIcons)
 	prot("GET /api/icon-preview", s.iconPreview)
 	m.HandleFunc("GET /settings", s.settings)

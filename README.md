@@ -8,7 +8,6 @@ Self-hosted startpage for your server, rewritten in Go. Flame 3 is **tiny** (a c
 - Public and private items: visitors who are not logged in see only the public ones
 - Search bar with local filtering, 12 web search providers via prefixes, and your own providers
 - Password login (cookie session) that protects every change
-- Weather widget (temperature, condition, humidity, wind) from [Open-Meteo](https://open-meteo.com/), no API key
 - 16 built-in themes, a custom theme builder and custom CSS
 - Docker and Kubernetes discovery: apps are added from container labels and ingress annotations
 - Icons from Material Design Icons, dashboard-icons, Simple Icons, a URL or an upload
@@ -208,7 +207,6 @@ Flame 3 is a new codebase and **does not read `db.sqlite` itself**. A one-shot m
 - **Non-root container (UID 65532).** A volume owned by root needs a one-time `chown -R 65532 /path/to/data` (the migrator does it for you), or `user: "0:0"` in Compose.
 - **Docker discovery** needs `group_add` with the socket's group, or a docker-socket-proxy (recommended). See [Docker integration](#docker-integration).
 - **New JSON API.** Anything scripting against `/api/*` must be updated, and old `Authorization-Flame` tokens are invalid. Login uses a signed cookie.
-- **Weather uses Open-Meteo.** No API key is needed; your latitude and longitude carry over. The WeatherAPI key is not used.
 - **Ordering is manual.** The `useOrdering` setting (createdAt, name, orderId) is gone; items keep their current order and you can reorder them by dragging.
 - **Pinning became hiding.** There are no separate `/applications` and `/bookmarks` pages; unpinned items are hidden items that show only in edit mode.
 - `unpinStoppedApps` is now `hideStoppedApps`. `NODE_ENV` and `VERSION` environment variables are gone.

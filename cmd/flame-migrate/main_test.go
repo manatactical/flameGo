@@ -49,7 +49,7 @@ func fixture(t *testing.T, theme string) string {
 	}
 	db.Close()
 	files := map[string]string{
-		"config.json": `{"WEATHER_API_KEY":"k","lat":51.5,"long":-0.1,"isCelsius":false,"customTitle":"My Flame",
+		"config.json": `{"customTitle":"My Flame",
 			"useOrdering":"orderId","unpinStoppedApps":true,"useAmericanDate":true,"appsSameTab":true,
 			"defaultSearchProvider":"g","greetingsSchema":"a;b;c;d","defaultTheme":"` + theme + `"}`,
 		"themes.json": `{"themes":[
@@ -111,8 +111,8 @@ func TestMigrate(t *testing.T) {
 	}
 
 	s := d.Settings
-	if s.Title != "My Flame" || s.Lat != 51.5 || s.Lon != -0.1 || s.Celsius || !s.HideStoppedApps ||
-		!s.AmericanDate || !s.AppsSameTab || s.DefaultSearch != "g" || s.Greetings != "a;b;c;d" || s.Kilometer != true {
+	if s.Title != "My Flame" || !s.HideStoppedApps ||
+		!s.AmericanDate || !s.AppsSameTab || s.DefaultSearch != "g" || s.Greetings != "a;b;c;d" {
 		t.Errorf("settings = %+v", s)
 	}
 	if s.Theme != "tron" || len(d.Themes) != 1 || d.Themes[0].Name != "mine" {
@@ -159,7 +159,7 @@ func TestForce(t *testing.T) {
 
 func TestLenientSettings(t *testing.T) {
 	dir := fixture(t, "tron")
-	cfg := `{"lat":"51.5","long":"-0.1","customTitle":"","isCelsius":false}`
+	cfg := `{"customTitle":""}`
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -168,17 +168,17 @@ func TestLenientSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := load(t, dir).Settings
-	// The empty title invalidates the settings, so everything but title and theme falls back to defaults.
-	if s.Title != "Flame" || s.Theme != "tron" || !strings.Contains(out.String(), "invalid settings") {
+	// The empty title invalidates the settings, so everything falls back to the defaults (title and theme too, as the title is part of the check).
+	if s.Title != "Flame" || s.Theme != "auto" || !strings.Contains(out.String(), "invalid settings") {
 		t.Errorf("settings = %+v\n%s", s, out.String())
 	}
-	cfg = `{"lat":"51.5","long":"-0.1","customTitle":"T"}`
+	cfg = `{"customTitle":"T"}`
 	os.WriteFile(filepath.Join(dir, "config.json"), []byte(cfg), 0o644)
 	if err := run(dir, true, &out); err != nil {
 		t.Fatal(err)
 	}
-	if s := load(t, dir).Settings; s.Lat != 51.5 || s.Lon != -0.1 || s.Title != "T" {
-		t.Errorf("string coordinates not parsed: %+v", s)
+	if s := load(t, dir).Settings; s.Title != "T" {
+		t.Errorf("title not migrated: %+v", s)
 	}
 }
 

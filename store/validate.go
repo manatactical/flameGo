@@ -99,6 +99,9 @@ func ValidateTheme(t *Theme) error {
 	if err := checkName("name", t.Name); err != nil {
 		return err
 	}
+	if strings.EqualFold(strings.TrimSpace(t.Name), "auto") {
+		return errors.New(`the theme name "auto" is reserved for Automatic`)
+	}
 	for _, c := range []string{t.Background, t.Primary, t.Accent} {
 		if !colorRe.MatchString(c) {
 			return fmt.Errorf("invalid color %q, use #rgb or #rrggbb", c)
@@ -112,7 +115,7 @@ func validateSettings(s *Settings) error {
 		return err
 	}
 	for f, v := range map[string]string{"theme": s.Theme, "defaultSearch": s.DefaultSearch,
-		"secondarySearch": s.SecondarySearch, "weatherCity": s.WeatherCity, "dockerHost": s.DockerHost} {
+		"secondarySearch": s.SecondarySearch, "dockerHost": s.DockerHost} {
 		if err := checkLen(f, v, 200); err != nil {
 			return err
 		}
@@ -122,20 +125,13 @@ func validateSettings(s *Settings) error {
 			return err
 		}
 	}
-	switch s.WeatherData {
-	case "cloud", "humidity", "wind":
-	default:
-		return errors.New("weatherData must be cloud, humidity or wind")
-	}
-	if s.Lat < -90 || s.Lat > 90 || s.Lon < -180 || s.Lon > 180 {
-		return errors.New("coordinates out of range")
-	}
 	return nil
 }
 
 func validateLayout(l []Section) error {
 	seen := map[string]bool{}
-	for _, s := range l {
+	for i := range l {
+		s := &l[i]
 		if s.ID == "" || seen[s.ID] {
 			return errors.New("section ids must be non-empty and unique")
 		}
@@ -146,12 +142,16 @@ func validateLayout(l []Section) error {
 			return fmt.Errorf("unknown section kind %q", s.Kind)
 		}
 		switch s.Span {
-		case "full", "half", "third":
+		case "full", "half", "third", "fill":
 		default:
 			return fmt.Errorf("unknown section span %q", s.Span)
 		}
 		if s.Columns < 0 || s.Columns > 12 {
 			return errors.New("columns must be 0-12")
+		}
+		s.Title = strings.TrimSpace(s.Title)
+		if err := checkLen("section title", s.Title, 40); err != nil {
+			return err
 		}
 	}
 	return nil

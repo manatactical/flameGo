@@ -61,43 +61,38 @@ type Theme struct {
 	Accent     string `json:"accent"`
 }
 
-// Section is one block of the home page. Kind: header|search|apps|bookmarks; Span: full|half|third.
+// Section is one block of the home page. Kind: header|search|apps|bookmarks; Span: full|half|third|fill (fill takes what its row has left).
 type Section struct {
 	ID      string `json:"id"`
 	Kind    string `json:"kind"`
 	Span    string `json:"span"`
 	Columns int    `json:"columns,omitempty"`
+	Title   string `json:"title,omitempty"` // custom heading for apps and bookmarks; empty means the default
 }
 
 type Settings struct {
-	Title            string  `json:"title"`
-	Theme            string  `json:"theme"`
-	HideHeader       bool    `json:"hideHeader"`
-	HideDate         bool    `json:"hideDate"`
-	ShowTime         bool    `json:"showTime"`
-	AmericanDate     bool    `json:"americanDate"`
-	Greetings        string  `json:"greetings"` // ';'-separated lists
-	Days             string  `json:"days"`
-	Months           string  `json:"months"`
-	HideSearch       bool    `json:"hideSearch"`
-	HideApps         bool    `json:"hideApps"`
-	HideCategories   bool    `json:"hideCategories"`
-	DisableAutofocus bool    `json:"disableAutofocus"`
-	AppsSameTab      bool    `json:"appsSameTab"`
-	BookmarksSameTab bool    `json:"bookmarksSameTab"`
-	SearchSameTab    bool    `json:"searchSameTab"`
-	DefaultSearch    string  `json:"defaultSearch"`
-	SecondarySearch  string  `json:"secondarySearch"`
-	WeatherCity      string  `json:"weatherCity"`
-	Lat              float64 `json:"lat"`
-	Lon              float64 `json:"lon"`
-	Celsius          bool    `json:"celsius"`
-	Kilometer        bool    `json:"kilometer"`
-	WeatherData      string  `json:"weatherData"` // cloud|humidity|wind
-	DockerApps       bool    `json:"dockerApps"`
-	DockerHost       string  `json:"dockerHost"`
-	KubernetesApps   bool    `json:"kubernetesApps"`
-	HideStoppedApps  bool    `json:"hideStoppedApps"`
+	Title            string `json:"title"`
+	Theme            string `json:"theme"`
+	HideHeader       bool   `json:"hideHeader"`
+	HideDate         bool   `json:"hideDate"`
+	ShowTime         bool   `json:"showTime"`
+	AmericanDate     bool   `json:"americanDate"`
+	Greetings        string `json:"greetings"` // ';'-separated lists
+	Days             string `json:"days"`
+	Months           string `json:"months"`
+	HideSearch       bool   `json:"hideSearch"`
+	HideApps         bool   `json:"hideApps"`
+	HideCategories   bool   `json:"hideCategories"`
+	DisableAutofocus bool   `json:"disableAutofocus"`
+	AppsSameTab      bool   `json:"appsSameTab"`
+	BookmarksSameTab bool   `json:"bookmarksSameTab"`
+	SearchSameTab    bool   `json:"searchSameTab"`
+	DefaultSearch    string `json:"defaultSearch"`
+	SecondarySearch  string `json:"secondarySearch"`
+	DockerApps       bool   `json:"dockerApps"`
+	DockerHost       string `json:"dockerHost"`
+	KubernetesApps   bool   `json:"kubernetesApps"`
+	HideStoppedApps  bool   `json:"hideStoppedApps"`
 }
 
 const fileName = "flame.json"
@@ -110,15 +105,12 @@ func defaults() Data {
 		Version: 1,
 		Settings: Settings{
 			Title:           "Flame",
-			Theme:           "tron",
+			Theme:           "auto",
 			Greetings:       "Good evening!;Good afternoon!;Good morning!;Good night!",
 			Days:            "Sunday;Monday;Tuesday;Wednesday;Thursday;Friday;Saturday",
 			Months:          "January;February;March;April;May;June;July;August;September;October;November;December",
 			DefaultSearch:   "l",
 			SecondarySearch: "d",
-			Celsius:         true,
-			Kilometer:       true,
-			WeatherData:     "cloud",
 			DockerHost:      "localhost",
 		},
 		Layout: []Section{

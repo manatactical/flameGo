@@ -1,11 +1,5 @@
 @layer reset, tokens, base, layout, components, view;
 
-/* Roboto (Apache-2.0, see fonts/README.txt). Only the regular weight is preloaded. */
-@font-face { font-family: Roboto; font-weight: 400; font-display: swap; src: url(fonts/roboto-regular.woff2) format("woff2") }
-@font-face { font-family: Roboto; font-weight: 500; font-display: swap; src: url(fonts/roboto-500.woff2) format("woff2") }
-@font-face { font-family: Roboto; font-weight: 700; font-display: swap; src: url(fonts/roboto-700.woff2) format("woff2") }
-@font-face { font-family: Roboto; font-weight: 900; font-display: swap; src: url(fonts/roboto-900.woff2) format("woff2") }
-
 @layer reset {
   *, ::before, ::after { box-sizing: border-box }
   body, h1, h2, p, ul { margin: 0 }
@@ -16,25 +10,47 @@
 }
 
 @layer tokens {
-  /* The page sets --bg, --fg and --accent on <html>; everything else is derived from them. */
+  /* Classic themes: the page sets --bg, --fg and --accent on <html>; everything else is derived from them. */
   :root {
-    --bg: #14181d; --fg: #effbff; --accent: #6ee2ff;
-    --muted: color-mix(in oklab, var(--fg) 62%, var(--bg));
+    --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", Roboto, sans-serif;
+    /* HIG "Large" sizes in rem, with HIG leading */
+    --t-large: 700 2.125rem/2.5625rem var(--font);
+    --t-title2: 700 1.375rem/1.75rem var(--font);
+    --t-headline: 600 1.0625rem/1.375rem var(--font);
+    --t-body: 400 1.0625rem/1.375rem var(--font);
+    --t-sub: 400 .9375rem/1.25rem var(--font);
+    --t-foot: 400 .8125rem/1.125rem var(--font);
+    /* Label levels: secondary, tertiary, separator */
+    --muted: color-mix(in srgb, var(--fg) 60%, transparent);
+    --l3: color-mix(in srgb, var(--fg) 30%, transparent);
+    --line: color-mix(in srgb, var(--fg) 15%, transparent);
+    --fill: color-mix(in srgb, var(--fg) 10%, transparent);
     --surface: color-mix(in oklab, var(--bg) 93%, var(--fg));
     --raised: color-mix(in oklab, var(--bg) 86%, var(--fg));
-    --line: color-mix(in oklab, var(--bg) 85%, var(--fg));
     --hl: color-mix(in oklab, var(--accent) 65%, var(--fg));
+    /* The grouped surface */
     --panel: light-dark(color-mix(in oklab, var(--bg) 95%, #000), color-mix(in oklab, var(--bg) 62%, #000));
     --shadow: 0 1px 2px #0003, 0 10px 24px -14px #0005;
     --r: 1.25rem;
+    --r-xl: 26px; --r-tile: 16px; --r-ico: 10px; --r-cap: 999px; /* tile = xl - 10px padding, concentric */
     --gap: clamp(.75rem, 2vw, 1.25rem);
-    font-family: Roboto, system-ui, -apple-system, "Segoe UI", "Helvetica Neue", sans-serif;
-    line-height: 1.45;
+    --spring: linear(0, .009, .035 2.1%, .141, .281 6.7%, .723 12.9%, .938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%, 1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 1.003 49.1%, .995 55.5%, .997 63.3%, 1);
+    font: var(--t-body);
   }
+  /* Automatic: no inline colors, so the system appearance decides. */
+  :root:not([style*="--bg"]) {
+    color-scheme: light dark;
+    --bg: light-dark(#f2f2f7, #000); --fg: light-dark(#000, #fff); --accent: light-dark(rgb(0 136 255), rgb(0 145 255));
+    --panel: light-dark(#fff, #1c1c1e);
+  }
+  @media (prefers-contrast: more) {
+    :root { --muted: color-mix(in srgb, var(--fg) 80%, transparent); --l3: color-mix(in srgb, var(--fg) 55%, transparent); --line: color-mix(in srgb, var(--fg) 40%, transparent) }
+  }
+  @media (max-width: 599px) { :root { --t-large: 700 1.75rem/2.125rem var(--font) } }
 }
 
 @layer base {
-  html { background: var(--bg); color: var(--fg); -webkit-text-size-adjust: 100%; accent-color: var(--hl) }
+  html { background: var(--bg); color: var(--fg); -webkit-text-size-adjust: 100%; accent-color: var(--hl); scroll-padding-block: 4.5rem 6.5rem }
   body { min-height: 100dvh }
   :focus-visible { outline: 2px solid var(--hl); outline-offset: 2px; border-radius: .5rem }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
@@ -43,17 +59,18 @@
 }
 
 @layer layout {
+  /* The top padding keeps the header clear of the fixed toolbar. */
   .page {
     max-width: 77.5rem; margin-inline: auto; min-height: 100dvh; align-content: start;
-    padding: clamp(2rem, 8vw, 6rem) max(clamp(1rem, 4vw, 2rem), env(safe-area-inset-right)) 3rem max(clamp(1rem, 4vw, 2rem), env(safe-area-inset-left));
-    display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2rem var(--gap);
+    padding: max(clamp(2rem, 8vw, 6rem), calc(4.25rem + env(safe-area-inset-top))) max(clamp(1rem, 4vw, 2rem), env(safe-area-inset-right)) 3rem max(clamp(1rem, 4vw, 2rem), env(safe-area-inset-left));
+    /* Flex-wrap rather than grid so a "fill" section can grow into whatever its row has left. */
+    display: flex; flex-wrap: wrap; gap: 2rem var(--gap);
   }
-  /* The thin accent rule above the content. */
-  .page::before { content: ""; grid-column: 1 / -1; height: 2px; margin-bottom: -.25rem; background: color-mix(in oklab, var(--accent) 60%, transparent) }
-  .sec { grid-column: 1 / -1; min-width: 0; container-type: inline-size }
+  .sec { flex: 0 0 100%; min-width: 0; container-type: inline-size }
   @media (min-width: 900px) {
-    .span-half { grid-column: span 3 }
-    .span-third { grid-column: span 2 }
+    .span-half { flex-basis: calc((100% - var(--gap)) / 2) }
+    .span-third { flex-basis: calc((100% - 2 * var(--gap)) / 3) }
+    .span-fill { flex: 1 1 calc((100% - 5 * var(--gap)) / 6) }
   }
   /* Up to --cols columns, fewer when the section is narrow. */
   .grid {
@@ -61,76 +78,93 @@
     display: grid; gap: var(--gap);
     grid-template-columns: repeat(auto-fill, minmax(max(var(--min), calc(100% / var(--cols, 4) - var(--gap))), 1fr));
   }
-  .apps .grid { --min: 12rem }
+  .apps .grid { --min: 13rem }
 }
 
 @layer components {
-  /* Header */
-  #hd { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1rem }
-  #dt { margin-bottom: 1.75rem; font-size: 1rem; text-transform: uppercase; font-variant-numeric: tabular-nums }
-  h1 { font-size: clamp(2.5rem, 6vw, 4rem); font-weight: 700; letter-spacing: -.02em; line-height: 1.1; text-wrap: balance }
-  .chip { display: flex; align-items: center; gap: .5rem; margin: .1rem 0 0 auto; font-size: .85rem; letter-spacing: .04em; text-transform: uppercase;
-    & .icon { color: var(--hl) }
-    & b { font-weight: 700 }
-    & span { color: var(--muted) } }
-  .sec > h2 { margin-bottom: 1rem; font-size: 1.6rem; font-weight: 700; line-height: 1.2; text-transform: uppercase }
+  /* Glass is for the controls layer only (toolbar, search); it needs an opaque fallback. */
+  .glass {
+    background: color-mix(in srgb, var(--panel) 72%, transparent); box-shadow: inset 0 0 0 .5px var(--line), 0 .25rem 1rem -.5rem #0005;
+    -webkit-backdrop-filter: blur(20px) saturate(180%); backdrop-filter: blur(20px) saturate(180%);
+    @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { background: var(--panel) }
+    @media (prefers-reduced-transparency: reduce) { background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none }
+    @media (prefers-contrast: more) { box-shadow: 0 0 0 1px var(--fg) }
+  }
 
-  /* Search: a flat field with a bottom border */
+  /* Header */
+  #hd { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: .5rem }
+  #dt { margin-bottom: .25rem; font: var(--t-sub); color: var(--muted); font-variant-numeric: tabular-nums }
+  h1 { font: var(--t-large); text-wrap: balance }
+  .sec > h2 { margin-bottom: .75rem; font: var(--t-title2) }
+
+  /* Toolbar: the controls layer, top right */
+  .tb {
+    position: fixed; z-index: 5; top: max(.75rem, env(safe-area-inset-top)); right: max(.75rem, env(safe-area-inset-right));
+    display: flex; gap: .125rem; padding: .125rem; border-radius: var(--r-cap);
+    & > * { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; border: 0; border-radius: var(--r-cap); background: none; color: var(--fg); cursor: pointer;
+      &:hover { background: color-mix(in srgb, var(--accent) 12%, transparent) } }
+    &:not(:has(> :not([hidden]))) { display: none }
+  }
+
+  /* Search: a capsule, Spotlight style */
   .search {
     position: relative;
-    & label { max-width: 30rem; display: flex; align-items: center; gap: .75rem; min-height: 2.75rem; border-bottom: 2px solid var(--line); color: var(--muted);
-      &:focus-within { border-color: var(--hl); color: var(--fg) } }
-    & input { flex: 1; min-width: 0; align-self: stretch; padding: 0; border: 0; background: none; font-size: 1.1rem; color: var(--fg);
+    & label { display: flex; align-items: center; gap: .625rem; min-height: 2.75rem; padding-inline: 1rem; border-radius: var(--r-cap); color: var(--muted);
+      &:focus-within { color: var(--fg); outline: 2px solid var(--hl) } }
+    & input { flex: 1; min-width: 0; align-self: stretch; padding: 0; border: 0; background: none; font: var(--t-body); color: var(--fg); caret-color: var(--accent);
       &:focus-visible { outline: none } &::-webkit-search-cancel-button { display: none } &::placeholder { color: var(--muted) } }
   }
-  #sstat { position: absolute; bottom: calc(100% + .35rem); left: 0; font-size: .85rem; color: var(--hl); &:empty { display: none } }
+  #sstat { position: absolute; top: calc(100% + .35rem); left: 1rem; z-index: 1; padding: .125rem .75rem; border-radius: var(--r-cap); background: var(--panel); font: var(--t-foot); color: var(--muted); pointer-events: none; &:empty { display: none } }
 
-  /* Items are flat; the apps share one dark panel. */
+  /* Tiles and rows are flat: a tinted frame on hover and focus, no border, shadow or movement. */
   .card { position: relative }
-  .apps .grid { padding: clamp(1rem, 3.5vw, 2.5rem); border-radius: var(--r); background: var(--panel); row-gap: .5rem; grid-auto-rows: 1fr }
-  /* Equal rows plus a stretched link keep every highlight frame the same size. */
+  .app a, .cat a { border-radius: var(--r-tile);
+    @media (prefers-reduced-motion: no-preference) { transition: background .2s }
+    &:hover, &:focus-visible { background: color-mix(in srgb, var(--accent) 12%, transparent) }
+    &:focus-visible { outline: 2px solid var(--hl); outline-offset: -2px } }
+  /* The first search match shows what Enter will open. */
+  .top > a { background: color-mix(in srgb, var(--accent) 12%, transparent);
+    &::after { content: "↵ Open"; flex: none; margin-left: auto; padding-left: .25rem; font: var(--t-foot); color: var(--muted); white-space: nowrap } }
+
+  /* Applications: one grouped container; equal rows plus a stretched link keep every frame the same size. */
+  .apps .grid { padding: .625rem; border-radius: var(--r-xl); background: var(--panel); gap: .5rem; grid-auto-rows: 1fr }
   .app { display: flex; flex-direction: column;
-    /* Negative inline margin lets the highlight tile bleed past the text without shifting the grid. */
-    & a { display: flex; align-items: center; gap: .85rem; flex: 1; min-height: 2.75rem; padding: .4rem .75rem; margin: 0 -.75rem; border-radius: .75rem;
-      @media (prefers-reduced-motion: no-preference) { transition: background .2s }
-      &:hover, &:focus-visible { outline: none; background: color-mix(in oklab, var(--accent) 12%, transparent) } }
-    & .ico { display: grid; place-items: center; width: 2rem; height: 2rem; flex: none }
-    & .icon { width: 2rem; height: 2rem }
-    & .txt { display: grid; gap: .15rem; min-width: 0 }
-    & b { font-size: 1.1rem; font-weight: 700; line-height: 1.2; text-transform: uppercase; overflow-wrap: anywhere }
-    & small { font-size: .8rem; line-height: 1.4; text-transform: uppercase; color: var(--hl); overflow-wrap: anywhere }
+    & a { display: flex; align-items: center; gap: .75rem; flex: 1; min-height: 3.5rem; padding: .375rem .75rem .375rem .375rem }
+    & .ico { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; flex: none; border-radius: var(--r-ico); background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--hl);
+      &:has(img) { background: var(--fill) } & img { width: 70%; height: 70% } }
+    & .txt { display: grid; gap: .125rem; min-width: 0 }
+    & b { font: var(--t-headline); overflow-wrap: anywhere }
+    & small { font: var(--t-foot); color: var(--muted); overflow-wrap: anywhere; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2 }
   }
 
-  .bms .grid { --min: 11rem; row-gap: 1.25rem }
-  .cat {
-    & summary { display: flex; align-items: center; justify-content: space-between; min-height: 2.75rem; cursor: pointer; list-style: none; border-radius: .5rem;
-      font-size: 1.3rem; font-weight: 500; text-transform: uppercase; color: var(--hl); &::-webkit-details-marker { display: none }
-      &::after { content: ""; width: .5rem; height: .5rem; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-2px) } }
-    &[open] summary::after { transform: rotate(-135deg) }
-    & ul { padding-bottom: .5rem }
-    & a { display: flex; align-items: center; gap: .65rem; min-height: 2.75rem; padding: .25rem 0; border-radius: .5rem; font-size: 1.05rem;
-      &:hover { opacity: .7 }
-      & .icon { width: 1.25rem; height: 1.25rem }
+  /* Bookmarks: an inset grouped list per category */
+  .bms .grid { --min: 14rem; align-items: start }
+  .cat { padding: 0 .625rem; border-radius: var(--r-xl); background: var(--panel);
+    & summary { display: flex; align-items: center; justify-content: space-between; min-height: 2.75rem; padding-inline: .625rem; cursor: pointer; list-style: none; border-radius: var(--r-tile);
+      font: var(--t-headline); &::-webkit-details-marker { display: none }
+      &::after { content: ""; width: .5rem; height: .5rem; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-2px) } }
+    &[open] { padding-bottom: .625rem; & summary::after { transform: rotate(-135deg) } }
+    /* Inset separators, never before the first visible row. */
+    & li { position: relative }
+    & li:not([hidden]) ~ li:not([hidden])::before { content: ""; position: absolute; top: 0; left: 2.625rem; right: 0; height: 1px; background: var(--line) }
+    & a { display: flex; align-items: center; gap: .75rem; min-height: 2.75rem; padding: .25rem .625rem; font: var(--t-body);
+      & .icon { width: 1.25rem; height: 1.25rem; color: var(--hl) }
       & span { overflow-wrap: anywhere } }
   }
   /* Desktop: categories are always expanded and not toggleable (where ::details-content is supported). */
   @media (min-width: 600px) {
+    .cat { padding-bottom: .625rem }
     .cat > summary { pointer-events: none; &::after { display: none } }
     .cat::details-content { content-visibility: visible }
   }
-  html.filtering .cat:not(:has(li:not([hidden]))) { display: none }
+  html.filtering :is(.cat, .apps, .bms):not(:has(li:not([hidden]))) { display: none }
+  html:not(.editing) :is(.apps, .bms) .grid:not(:has(li, details)) { display: none }
 
-  footer { padding: 0 1rem 6rem; text-align: center; font-size: .8rem; color: var(--muted); & a:hover { text-decoration: underline } }
+  .empty { flex: 0 0 100%; display: grid; justify-items: center; gap: 1rem; padding: 2rem 1rem; text-align: center; color: var(--muted) }
+  .add { min-height: 2.75rem; padding: 0 1.5rem; border: 0; border-radius: var(--r-cap); cursor: pointer; font: var(--t-headline); color: var(--fg);
+    background: color-mix(in srgb, var(--accent) 18%, transparent); &:hover { background: color-mix(in srgb, var(--accent) 28%, transparent) } }
 
-  /* Edit button (the page loads edit.js on click): a faded gear at the bottom left */
-  .fab {
-    position: fixed; z-index: 5; left: max(1rem, env(safe-area-inset-left)); bottom: max(1rem, env(safe-area-inset-bottom));
-    display: grid; place-items: center; width: 2.75rem; height: 2.75rem; padding: 0; cursor: pointer; border-radius: 50%;
-    background: var(--panel); border: 1px solid var(--line); color: var(--muted); opacity: .6;
-    & .icon { width: 1.5rem; height: 1.5rem }
-    &:hover, &:focus-visible { opacity: 1; color: var(--fg) }
-    html[data-auth] & { opacity: .85 }
-  }
+  @supports (corner-shape: squircle) { .apps .grid, .app a, .app .ico, .cat, .cat a, .glass, .tb > * { corner-shape: squircle } }
 }
 
 @layer view {
@@ -141,16 +175,12 @@
   @media (max-width: 599px) {
     .page { padding-bottom: calc(6.5rem + env(safe-area-inset-bottom)); gap: 1.5rem }
     .grid, .apps .grid { grid-template-columns: 1fr }
-    .apps .grid { padding: 1rem; row-gap: .5rem }
-    .app a { min-height: 3rem }
-    .cat > summary { min-height: 3rem }
-    .search { position: fixed; z-index: 4; inset: auto 0 0; margin: 0;
+    /* A floating capsule in the thumb zone; the wrapper lets taps through. */
+    .search { position: fixed; z-index: 4; inset: auto 0 0; margin: 0; pointer-events: none;
       padding: .5rem max(1rem, env(safe-area-inset-right)) calc(.5rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
-      background: color-mix(in oklab, var(--bg) 88%, transparent); backdrop-filter: blur(14px); border-top: 1px solid var(--line) }
-    .search label { max-width: none }
-    #sstat { left: max(1rem, env(safe-area-inset-left)); bottom: calc(100% + .1rem) }
-    .fab { bottom: calc(5rem + env(safe-area-inset-bottom)); .page:not(:has(.search)) ~ & { bottom: max(1rem, env(safe-area-inset-bottom)) } }
-    footer { padding-bottom: 8rem }
+      & label { pointer-events: auto } }
+    .search input::placeholder { font-size: .9375rem } /* the 17px input text avoids iOS focus zoom; the hint just needs to fit */
+    #sstat { top: auto; bottom: calc(100% - .25rem); left: max(1.5rem, env(safe-area-inset-left)) }
   }
   @media (min-width: 480px) and (max-width: 599px) { .apps .grid { grid-template-columns: 1fr 1fr } }
 }

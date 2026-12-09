@@ -53,8 +53,8 @@ func TestRender(t *testing.T) {
 
 func TestSearch(t *testing.T) {
 	r := New(t.TempDir())
-	got := r.Search("weather-sunny", 3)
-	if len(got) != 3 || got[0] != "weather-sunny" {
+	got := r.Search("folder-home", 2)
+	if len(got) != 2 || got[0] != "folder-home" {
 		t.Errorf("search: %v", got)
 	}
 	if len(r.Search("zzzzzzzz", 5)) != 0 {

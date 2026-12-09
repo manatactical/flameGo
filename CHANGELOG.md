@@ -4,7 +4,7 @@ Flame is rewritten in Go. It ships as one static binary in a `scratch` image of 
 - Added a server-rendered home page, a phone layout and an installable PWA
 - Added in-place edit mode with drag and drop (mouse, touch and keyboard) for apps, categories and bookmarks
 - Added icon prefixes: `mdi:`, `di:` (dashboard-icons), `si:` (Simple Icons) and image URLs; bare names are still read as Material Design Icons
-- Changed weather to [Open-Meteo](https://open-meteo.com/): no API key needed, latitude and longitude carry over
+- Removed: weather widget
 - Changed storage to a single `flame.json` file in the data directory
 - Added `PASSWORD_FILE` and `SECRET_FILE`; `DOCKER_HOST` is used for Docker discovery
 - Added multi-arch images (amd64, arm64, armv7) and a GitHub Actions workflow that tests, builds and publishes them

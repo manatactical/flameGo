@@ -1,0 +1,41 @@
+/* Settings page only, on top of edit.css (shared rows, switches, segmented controls and buttons). */
+@layer edit {
+  .st .page { display: block; max-width: 62rem; padding-top: max(1.5rem, env(safe-area-inset-top)) }
+  .sth { display: grid; justify-items: start; gap: .75rem; margin-bottom: 1.5rem }
+  .stw { display: block } /* a block parent lets the phone nav stay pinned for the whole page */
+  /* Phones: the sections become a row of links pinned to the top. */
+  .stn { position: sticky; top: 0; z-index: 3; display: flex; gap: .5rem; overflow-x: auto; margin-inline: calc(-1 * max(clamp(1rem, 4vw, 2rem), env(safe-area-inset-left))); padding: .5rem max(clamp(1rem, 4vw, 2rem), env(safe-area-inset-left)); background: var(--bg); scrollbar-width: none;
+    & a { display: flex; align-items: center; min-height: 2.75rem; padding: 0 1rem; border-radius: var(--r-cap); background: var(--fill); font: var(--t-sub); white-space: nowrap; &:hover { background: var(--line) } } }
+  @media (min-width: 900px) {
+    .stw { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 2rem; align-items: start }
+    .stn { top: 1.5rem; display: grid; gap: .125rem; margin: 0; padding: 0; overflow: visible;
+      & a { padding: 0 .875rem; border-radius: var(--r-tile); background: none; font: var(--t-body); &:hover { background: var(--fill) } } }
+  }
+
+  .pn { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; min-width: 0; margin-bottom: 2rem; scroll-margin-top: 4.5rem;
+    & h2 { font: var(--t-title2) } & h3 { margin: .75rem 0 0; padding-inline: 1rem; font: var(--t-foot); color: var(--muted) }
+    & p, & ul, & pre { margin: 0 } & p { padding-inline: 1rem; font: var(--t-foot); color: var(--muted) }
+    & form { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem }
+    & .gr { border-radius: var(--r-xl); background: var(--panel) }
+    & .fl > span:first-child { flex-basis: 9rem }
+    & code { padding: .05rem .35rem; border-radius: .35rem; background: var(--fill); font-size: .9em; color: var(--fg) }
+    & pre { overflow-x: auto; padding: .8rem 1rem; border-radius: var(--r-tile); background: var(--panel); & code { padding: 0; background: none } }
+    & details { padding: 0 1rem; border-radius: var(--r-xl); background: var(--panel); & summary { display: flex; align-items: center; min-height: 2.75rem; cursor: pointer; font: var(--t-body) } & > :not(summary) { margin-bottom: .8rem; padding-inline: 0 } } }
+  .bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center }
+  .cf { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem; font: var(--t-sub) }
+  .warn { color: light-dark(#8a4b00, #ffb340) !important }
+
+  /* Theme gallery: Automatic first, with a split light/dark preview */
+  .sws { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: 1rem; padding: 1rem; border-radius: var(--r-xl); background: var(--panel) }
+  .sw { display: grid; gap: .4rem; padding: 0; border: 0; background: none; color: var(--fg); font: var(--t-foot); cursor: pointer; text-align: center;
+    & i { position: relative; display: flex; align-items: center; justify-content: center; min-height: 3.5rem; overflow: hidden; border-radius: var(--r-tile); box-shadow: inset 0 0 0 1px var(--line); font: var(--t-headline) }
+    & i:not(.sp)::after { content: ""; position: absolute; right: .5rem; bottom: .5rem; width: .6rem; height: .6rem; border-radius: 50%; background: var(--ac) }
+    & i.sp b { align-self: stretch; flex: 1; display: grid; place-items: center; font: inherit }
+    &[aria-pressed=true] i { outline: 3px solid var(--hl); outline-offset: 2px } }
+  input[type=color] { flex: none; width: 3.5rem; height: 2rem; margin-left: auto; padding: 0; border: 0; border-radius: var(--r-cap); background: none; cursor: pointer }
+
+  .qs { display: grid; padding: 0; list-style: none; border-radius: var(--r-xl); background: var(--panel); &:empty { display: none } & li { position: relative; padding: 0 1rem; color: var(--muted); font: var(--t-sub) } & li + li::before { content: ""; position: absolute; top: 0; left: 1rem; right: 0; height: 1px; background: var(--line) } }
+  .qs li { display: flex; align-items: center; gap: .6rem; min-height: 3.25rem; padding: .25rem .5rem .25rem 1rem;
+    & b { color: var(--fg); min-width: 2.5rem } & span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } }
+  @media (max-width: 599px) { .qs li { flex-wrap: wrap } .pn .fl > span:first-child { flex-basis: 6rem } }
+}

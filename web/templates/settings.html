@@ -1,162 +1,128 @@
 <!doctype html>
-<html lang="en" style="--bg:{{.BG}};--fg:{{.FG}};--accent:{{.Accent}};color-scheme:{{.Scheme}}">
+<html lang="en" style="{{if .BG}}--bg:{{.BG}};--fg:{{.FG}};--accent:{{.Accent}};{{end}}color-scheme:{{.Scheme}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="{{.BG}}">
+<meta name="theme-color" content="{{if .BG}}{{.BG}}{{else}}#000000{{end}}">
 <meta name="robots" content="noindex">
 <title>Settings - {{.S.Title}}</title>
 <link rel="icon" type="image/png" href="{{asset "icon-192.png"}}">
-<link rel="preload" href="/static/fonts/roboto-regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{asset "app.css"}}">
 <link rel="stylesheet" href="{{asset "edit.css"}}">
+<link rel="stylesheet" href="{{asset "settings.css"}}">
 </head>
 <body class="st">
 <div class="page">
 <header class="sth">
-  <a class="btn" href="/">&larr; Back</a>
+  <a class="btn pri" href="/">Done</a>
   <h1>Settings</h1>
-  <small>Flame {{.Version}}</small>
 </header>
 <div class="stw">
-<nav class="stn" aria-label="Settings groups">
+<nav class="stn" aria-label="Settings sections">
   <a href="#general">General</a>
   <a href="#appearance">Appearance</a>
-  <a href="#weather">Weather</a>
   <a href="#search">Search</a>
   <a href="#integrations">Integrations</a>
   <a href="#data">Data</a>
   <a href="#session">Session</a>
 </nav>
-<select class="stsel" aria-label="Settings group">
-  <option value="general">General</option>
-  <option value="appearance">Appearance</option>
-  <option value="weather">Weather</option>
-  <option value="search">Search</option>
-  <option value="integrations">Integrations</option>
-  <option value="data">Data</option>
-  <option value="session">Session</option>
-</select>
 <div>
 
 <section class="pn" id="general" aria-labelledby="h-general">
   <h2 id="h-general">General</h2>
   <form data-s>
-    <div class="fl" style="margin-bottom:.9rem"><label for="f-title"><span>Page title</span></label><input id="f-title" name="title" value="{{.S.Title}}" required maxlength="100"></div>
+    <div class="gr"><label class="fl"><span>Page title</span><input name="title" value="{{.S.Title}}" required maxlength="100"></label></div>
     <h3>Header</h3>
-    <div class="cks">
-      <label class="ck"><input type="checkbox" name="hideHeader"{{if .S.HideHeader}} checked{{end}}><span>Hide the header (greeting, date and weather)</span></label>
-      <label class="ck"><input type="checkbox" name="hideDate"{{if .S.HideDate}} checked{{end}}><span>Hide the date</span></label>
-      <label class="ck"><input type="checkbox" name="showTime"{{if .S.ShowTime}} checked{{end}}><span>Show the time</span></label>
-      <label class="ck"><input type="checkbox" name="americanDate"{{if .S.AmericanDate}} checked{{end}}><span>American date format (Month Day Year)</span></label>
+    <div class="gr">
+      <label class="ck"><span>Hide the header (greeting and date)</span><input type="checkbox" role="switch" name="hideHeader"{{if .S.HideHeader}} checked{{end}}></label>
+      <label class="ck"><span>Hide the date</span><input type="checkbox" role="switch" name="hideDate"{{if .S.HideDate}} checked{{end}}></label>
+      <label class="ck"><span>Show the time</span><input type="checkbox" role="switch" name="showTime"{{if .S.ShowTime}} checked{{end}}></label>
+      <label class="ck"><span>American date format (Month Day Year)</span><input type="checkbox" role="switch" name="americanDate"{{if .S.AmericanDate}} checked{{end}}></label>
     </div>
     <h3>Greetings, days and months</h3>
-    <p>Lists separated by semicolons. Greetings are evening, afternoon, morning and night, in that order.</p>
-    <div class="fl"><label for="f-gr"><span>Greetings</span></label><input id="f-gr" name="greetings" value="{{.S.Greetings}}"></div>
-    <div class="fl"><label for="f-da"><span>Days (starting with Sunday)</span></label><input id="f-da" name="days" value="{{.S.Days}}"></div>
-    <div class="fl"><label for="f-mo"><span>Months</span></label><input id="f-mo" name="months" value="{{.S.Months}}"></div>
+    <div class="gr">
+      <label class="fl"><span>Greetings</span><input name="greetings" value="{{.S.Greetings}}"></label>
+      <label class="fl"><span>Days</span><input name="days" value="{{.S.Days}}"></label>
+      <label class="fl"><span>Months</span><input name="months" value="{{.S.Months}}"></label>
+    </div>
+    <p>Lists separated by semicolons. Greetings are evening, afternoon, morning and night, in that order. Days start with Sunday.</p>
     <h3>Sections</h3>
-    <div class="cks">
-      <label class="ck"><input type="checkbox" name="hideSearch"{{if .S.HideSearch}} checked{{end}}><span>Hide the search bar</span></label>
-      <label class="ck"><input type="checkbox" name="hideApps"{{if .S.HideApps}} checked{{end}}><span>Hide applications</span></label>
-      <label class="ck"><input type="checkbox" name="hideCategories"{{if .S.HideCategories}} checked{{end}}><span>Hide bookmark categories</span></label>
-      <label class="ck"><input type="checkbox" name="disableAutofocus"{{if .S.DisableAutofocus}} checked{{end}}><span>Do not focus the search bar on load</span></label>
+    <div class="gr">
+      <label class="ck"><span>Hide the search bar</span><input type="checkbox" role="switch" name="hideSearch"{{if .S.HideSearch}} checked{{end}}></label>
+      <label class="ck"><span>Hide applications</span><input type="checkbox" role="switch" name="hideApps"{{if .S.HideApps}} checked{{end}}></label>
+      <label class="ck"><span>Hide bookmark categories</span><input type="checkbox" role="switch" name="hideCategories"{{if .S.HideCategories}} checked{{end}}></label>
+      <label class="ck"><span>Do not focus the search bar on load</span><input type="checkbox" role="switch" name="disableAutofocus"{{if .S.DisableAutofocus}} checked{{end}}></label>
     </div>
     <h3>Links</h3>
-    <div class="cks">
-      <label class="ck"><input type="checkbox" name="appsSameTab"{{if .S.AppsSameTab}} checked{{end}}><span>Open applications in the same tab</span></label>
-      <label class="ck"><input type="checkbox" name="bookmarksSameTab"{{if .S.BookmarksSameTab}} checked{{end}}><span>Open bookmarks in the same tab</span></label>
-      <label class="ck"><input type="checkbox" name="searchSameTab"{{if .S.SearchSameTab}} checked{{end}}><span>Open search results in the same tab</span></label>
+    <div class="gr">
+      <label class="ck"><span>Open applications in the same tab</span><input type="checkbox" role="switch" name="appsSameTab"{{if .S.AppsSameTab}} checked{{end}}></label>
+      <label class="ck"><span>Open bookmarks in the same tab</span><input type="checkbox" role="switch" name="bookmarksSameTab"{{if .S.BookmarksSameTab}} checked{{end}}></label>
+      <label class="ck"><span>Open search results in the same tab</span><input type="checkbox" role="switch" name="searchSameTab"{{if .S.SearchSameTab}} checked{{end}}></label>
     </div>
-    <div class="bar" style="margin-top:1rem"><button class="btn pri">Save general settings</button></div>
+    <div class="bar"><button class="btn pri">Save general settings</button></div>
   </form>
 </section>
 
 <section class="pn" id="appearance" aria-labelledby="h-appearance">
   <h2 id="h-appearance">Appearance</h2>
   <h3>Theme</h3>
-  <p>Click a theme to preview it on this page, then save.</p>
   <div class="sws" id="sws" role="group" aria-label="Themes"></div>
+  <p>Pick a theme to preview it on this page, then save. Automatic follows the light or dark appearance of your device.</p>
   <div class="bar"><button class="btn pri" type="button" id="save-theme">Use this theme</button></div>
   <h3>Custom theme</h3>
   <form id="tf">
-    <div class="fl"><label for="t-name"><span>Name</span></label><input id="t-name" name="name" required maxlength="100" placeholder="My theme" autocomplete="off"></div>
-    <div class="cols3">
-      <label>Background<input type="color" name="background" value="{{.BG}}"></label>
-      <label>Text<input type="color" name="primary" value="{{.FG}}"></label>
-      <label>Accent<input type="color" name="accent" value="{{.Accent}}"></label>
+    <div class="gr">
+      <label class="fl"><span>Name</span><input id="t-name" name="name" required maxlength="100" placeholder="My theme" autocomplete="off"></label>
+      <label class="fl"><span>Background</span><input type="color" name="background" value="{{.BG}}"></label>
+      <label class="fl"><span>Text</span><input type="color" name="primary" value="{{.FG}}"></label>
+      <label class="fl"><span>Accent</span><input type="color" name="accent" value="{{.Accent}}"></label>
     </div>
     <p id="contrast" role="status"></p>
-    <div class="bar"><button class="btn pri">Save custom theme</button><button class="btn danger" type="button" id="del-theme" hidden>Delete theme</button></div>
+    <div class="bar"><button class="btn pri">Save custom theme</button><button class="btn danger" type="button" id="del-theme" hidden>Delete theme</button>
+      <span class="cf" id="del-cf" hidden>Delete this theme? <button class="btn danger" type="button" id="del-yes">Yes, delete</button><button class="btn" type="button" id="del-no">Keep</button></span></div>
   </form>
   <h3>Custom CSS</h3>
-  <p>Loaded after the theme on every page. Saved to <code>flame.css</code> in the data directory.</p>
   <form id="cf">
-    <label class="sr" for="css">Custom CSS</label>
-    <textarea id="css" name="css" spellcheck="false" placeholder="/* e.g. .card { border-radius: 0 } */">{{.CSS}}</textarea>
-    <div class="bar" style="margin-top:.9rem"><button class="btn pri">Save CSS</button></div>
-  </form>
-</section>
-
-<section class="pn" id="weather" aria-labelledby="h-weather">
-  <h2 id="h-weather">Weather</h2>
-  <p>Weather comes from Open-Meteo, no API key needed. Search for your city to set the location.</p>
-  <div class="bar"><div class="fl" style="flex:1;min-width:12rem"><label for="w-q"><span>City</span></label><input id="w-q" type="search" placeholder="Search for a city" autocomplete="off"></div>
-    <button class="btn" type="button" id="w-go" style="align-self:end">Search</button></div>
-  <ul class="res" id="w-res" aria-label="Search results"></ul>
-  <p>Current location: <b id="w-cur"></b></p>
-  <form data-s>
-    <input type="hidden" name="weatherCity" value="{{.S.WeatherCity}}">
-    <input type="hidden" name="lat" value="{{.S.Lat}}">
-    <input type="hidden" name="lon" value="{{.S.Lon}}">
-    <div class="cks">
-      <label class="ck"><input type="checkbox" name="celsius"{{if .S.Celsius}} checked{{end}}><span>Temperature in Celsius (otherwise Fahrenheit)</span></label>
-      <label class="ck"><input type="checkbox" name="kilometer"{{if .S.Kilometer}} checked{{end}}><span>Wind in km/h (otherwise mph)</span></label>
-    </div>
-    <div class="fl" style="margin-top:.5rem"><label for="w-data"><span>Extra data</span></label>
-      <select id="w-data" name="weatherData">
-        <option value="cloud"{{if eq .S.WeatherData "cloud"}} selected{{end}}>Cloud cover</option>
-        <option value="humidity"{{if eq .S.WeatherData "humidity"}} selected{{end}}>Humidity</option>
-        <option value="wind"{{if eq .S.WeatherData "wind"}} selected{{end}}>Wind</option>
-      </select></div>
-    <div class="bar" style="margin-top:1rem"><button class="btn pri">Save weather settings</button><button class="btn" type="button" id="w-clear">Remove location</button></div>
+    <div class="gr"><textarea id="css" name="css" aria-label="Custom CSS" spellcheck="false" placeholder="/* e.g. .card { border-radius: 0 } */">{{.CSS}}</textarea></div>
+    <p>Loaded after the theme on every page. Saved to <code>flame.css</code> in the data directory.</p>
+    <div class="bar"><button class="btn pri">Save CSS</button></div>
   </form>
 </section>
 
 <section class="pn" id="search" aria-labelledby="h-search">
   <h2 id="h-search">Search</h2>
-  <p>Type <code>/prefix words</code> in the search bar to use a provider, for example <code>/g flame</code>. Without a prefix the default provider is used. <code>/l</code> filters your apps and bookmarks.</p>
   <form data-s>
-    <div class="g2">
-      <div class="fl"><label for="s-def"><span>Default provider</span></label><select id="s-def" name="defaultSearch"></select></div>
-      <div class="fl"><label for="s-sec"><span>Fallback provider (when nothing matches locally)</span></label><select id="s-sec" name="secondarySearch"></select></div>
+    <div class="gr">
+      <label class="fl"><span>Default provider</span><select id="s-def" name="defaultSearch"></select></label>
+      <label class="fl"><span>Fallback provider</span><select id="s-sec" name="secondarySearch"></select></label>
     </div>
-    <div class="bar" style="margin-top:1rem"><button class="btn pri">Save search settings</button></div>
+    <p>Type <code>/prefix words</code> in the search bar to use a provider, for example <code>/g flame</code>. Without a prefix the default provider is used; the fallback is used when nothing matches locally. <code>/l</code> filters your apps and bookmarks.</p>
+    <div class="bar"><button class="btn pri">Save search settings</button></div>
   </form>
   <h3>Custom providers</h3>
   <ul class="qs" id="qs" aria-label="Custom providers"></ul>
   <form id="qf">
-    <div class="g2">
-      <div class="fl"><label for="q-name"><span>Name</span></label><input id="q-name" name="name" required maxlength="100" autocomplete="off"></div>
-      <div class="fl"><label for="q-prefix"><span>Prefix</span></label><input id="q-prefix" name="prefix" required maxlength="16" pattern="[A-Za-z0-9_/!.\-]{1,16}" autocapitalize="off" autocomplete="off"></div>
+    <div class="gr">
+      <label class="fl"><span>Name</span><input id="q-name" name="name" required maxlength="100" autocomplete="off"></label>
+      <label class="fl"><span>Prefix</span><input id="q-prefix" name="prefix" required maxlength="16" pattern="[A-Za-z0-9_/!.\-]{1,16}" autocapitalize="off" autocomplete="off"></label>
+      <label class="fl"><span>URL</span><input id="q-tpl" name="template" required type="url" placeholder="https://example.com/search?q=%s" autocapitalize="off" autocomplete="off"></label>
     </div>
-    <div class="fl" style="margin-top:.9rem"><label for="q-tpl"><span>URL</span></label><input id="q-tpl" name="template" required type="url" placeholder="https://example.com/search?q=%s" autocapitalize="off" autocomplete="off">
-      <small>The search words are appended to the URL, or replace <code>%s</code> if present.</small></div>
-    <div class="bar" style="margin-top:1rem"><button class="btn pri" id="q-save">Add provider</button><button class="btn" type="button" id="q-cancel" hidden>Cancel</button></div>
+    <p>The search words are appended to the URL, or replace <code>%s</code> if present.</p>
+    <div class="bar"><button class="btn pri" id="q-save">Add provider</button><button class="btn" type="button" id="q-cancel" hidden>Cancel</button></div>
   </form>
 </section>
 
 <section class="pn" id="integrations" aria-labelledby="h-integrations">
   <h2 id="h-integrations">Integrations</h2>
   <form data-s>
-    <div class="cks">
-      <label class="ck"><input type="checkbox" name="dockerApps"{{if .S.DockerApps}} checked{{end}}><span>Add apps from Docker containers</span></label>
-      <label class="ck"><input type="checkbox" name="kubernetesApps"{{if .S.KubernetesApps}} checked{{end}}><span>Add apps from Kubernetes ingresses</span></label>
-      <label class="ck"><input type="checkbox" name="hideStoppedApps"{{if .S.HideStoppedApps}} checked{{end}}><span>Hide stopped containers</span></label>
+    <div class="gr">
+      <label class="ck"><span>Add apps from Docker containers</span><input type="checkbox" role="switch" name="dockerApps"{{if .S.DockerApps}} checked{{end}}></label>
+      <label class="ck"><span>Add apps from Kubernetes ingresses</span><input type="checkbox" role="switch" name="kubernetesApps"{{if .S.KubernetesApps}} checked{{end}}></label>
+      <label class="ck"><span>Hide stopped containers</span><input type="checkbox" role="switch" name="hideStoppedApps"{{if .S.HideStoppedApps}} checked{{end}}></label>
+      <label class="fl"><span>Docker host</span><input id="i-host" name="dockerHost" value="{{.S.DockerHost}}" placeholder="localhost" autocapitalize="off"></label>
     </div>
-    <div class="fl" style="margin-top:.5rem"><label for="i-host"><span>Docker host</span></label><input id="i-host" name="dockerHost" value="{{.S.DockerHost}}" placeholder="localhost" autocapitalize="off">
-      <small><code>localhost</code> uses the local socket (<code>DOCKER_HOST</code>, else <code>/var/run/docker.sock</code>). Otherwise use <code>unix:///path/docker.sock</code>, <code>tcp://host:2375</code> or <code>host:2375</code>.</small></div>
-    <div class="bar" style="margin-top:1rem"><button class="btn pri">Save integrations</button></div>
+    <p><code>localhost</code> uses the local socket (<code>DOCKER_HOST</code>, else <code>/var/run/docker.sock</code>). Otherwise use <code>unix:///path/docker.sock</code>, <code>tcp://host:2375</code> or <code>host:2375</code>.</p>
+    <div class="bar"><button class="btn pri">Save integrations</button></div>
   </form>
   <details><summary>Docker setup</summary>
     <p>Mount the socket read-only: <code>-v /var/run/docker.sock:/var/run/docker.sock:ro</code>. The container runs as a non-root user, so it also needs access to the socket, for example <code>group_add: ["&lt;docker gid&gt;"]</code> in Compose (find it with <code>stat -c %g /var/run/docker.sock</code>).</p>
@@ -185,9 +151,10 @@
   <p>Everything (settings, apps, bookmarks, themes) as one JSON file. Uploaded icons and custom CSS are not included.</p>
   <div class="bar"><a class="btn" href="/api/export" download="flame.json">Export flame.json</a></div>
   <h3>Import</h3>
+  <div class="gr"><label class="fl"><span>File</span><input id="imp" type="file" accept="application/json,.json" aria-label="flame.json"></label></div>
   <p>Replaces all current data with the contents of a Flame 3 export. This cannot be undone, so export first.</p>
-  <div class="bar"><div class="fl" style="flex:1;min-width:12rem"><label for="imp"><span>flame.json</span></label><input id="imp" type="file" accept="application/json,.json"></div>
-    <button class="btn danger" type="button" id="imp-go" style="align-self:end">Import</button></div>
+  <div class="bar"><button class="btn danger" type="button" id="imp-go">Import</button>
+    <span class="cf" id="imp-cf" hidden>Replace ALL current data? <button class="btn danger" type="button" id="imp-yes">Yes, replace</button><button class="btn" type="button" id="imp-no">Keep</button></span></div>
   <h3>Coming from Flame 2?</h3>
   <p>Stop Flame 2, then run this once against its data volume. It reads the Flame 2 database and writes <code>flame.json</code> next to it; an existing <code>flame.json</code> is left alone unless you add <code>-force</code>. Replace <code>&lt;volume&gt;</code> with the volume or directory you mounted at <code>/app/data</code>.</p>
   <pre><code>docker run --rm -v &lt;volume&gt;:/app/data pawelmalak/flame:migrate</code></pre>

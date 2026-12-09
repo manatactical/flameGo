@@ -72,8 +72,7 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", a.ctype)
 	h.Set("Vary", "Accept-Encoding")
-	// Fonts are referenced from CSS without ?v=; their file names are stable, so they are immutable too.
-	if r.URL.Query().Get("v") != "" || strings.HasSuffix(a.ctype, "woff2") {
+	if r.URL.Query().Get("v") != "" {
 		h.Set("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
 		h.Set("Cache-Control", "no-cache")

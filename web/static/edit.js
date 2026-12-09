@@ -9,12 +9,11 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)')
 const ic = (d, x = '') => `<svg class=i viewBox="0 0 24 24" aria-hidden=true><path d="${d}"/>${x}</svg>`
 const GRIP = 'M8 4h3v3H8zM13 4h3v3h-3zM8 10.5h3v3H8zM13 10.5h3v3h-3zM8 17h3v3H8zM13 17h3v3h-3z'
 const PEN = 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z'
-const EYE = 'M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17a5 5 0 110-10 5 5 0 010 10zm0-8a3 3 0 100 6 3 3 0 000-6z'
+const DOTS = 'M6 10.5a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm6 0a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm6 0a1.5 1.5 0 100 3 1.5 1.5 0 000-3z'
 const PLUS = 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z'
-const CLOSE = 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z'
-const eye = off => ic(EYE, off ? '<path d="M3 3l18 18" stroke="currentColor" stroke-width=2 fill=none />' : '')
 const SEL = { app: '[data-kind=app][data-id]', category: '[data-kind=category]', bookmark: '[data-kind=bookmark]', section: 'main > [data-section]' }
 const KIND = { header: 'Header', search: 'Search', apps: 'Apps', bookmarks: 'Bookmarks' }
+const DEF = { apps: 'Applications', bookmarks: 'Bookmarks' } // default section titles, as index.html renders them
 
 let D, A, C, B // last /api/data and id indexes
 let on = false, drag, pend, suppress = 0, trig = '', q = Promise.resolve()
@@ -72,36 +71,89 @@ function toast(msg, undo, err) {
 }
 const fail = e => toast(e.message, 0, 1)
 
+// Polite live region for moves; clearing first makes a repeated message announce again.
+const lv = document.body.appendChild(h('<div class=sr aria-live=polite></div>'))
+const say = m => { lv.textContent = ''; setTimeout(() => { lv.textContent = m }, 60) }
+
+// Popover next to its button on desktop, bottom action sheet on phones. Items: { t, f, danger, ask }; ask turns the item into an inline confirmation.
+function menu(a, items, label) {
+  const w = h(`<div class=mnw><div class="mn glass" role=menu aria-label="${esc(label)}"></div></div>`), m = w.firstChild
+  let cur
+  const live = () => $$('[role=menuitem]', m).filter(b => b.offsetParent)
+  const close = () => { w.remove(); a.setAttribute('aria-expanded', false); a.focus({ preventScroll: true }) }
+  const draw = (list, q = '', fi = 0) => {
+    cur = list
+    m.innerHTML = (q ? `<p class=mq>${esc(q)}</p>` : '') + list.map((i, n) => `<button type=button role=menuitem tabindex=-1 data-n=${n}${i.danger ? ' class=danger' : ''}>${esc(i.t)}</button>`).join('') +
+      '<button type=button role=menuitem tabindex=-1 class=mc data-c>Cancel</button>'
+    live()[fi].focus()
+  }
+  w.onclick = e => {
+    const b = e.target.closest('[role=menuitem]'), i = b && cur[b.dataset.n]
+    if (e.target === w || (b && !i)) close()
+    else if (i?.ask) draw([{ t: 'Yes, delete', danger: 1, f: i.f }, { t: 'Keep', f() {} }], i.ask, 1) // focus the safe choice
+    else if (i) { close(); i.f() }
+  }
+  w.onkeydown = e => {
+    const it = live(), n = it.length, i = it.indexOf(document.activeElement), d = { ArrowDown: 1, ArrowUp: -1 }[e.key]
+    if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); close() }
+    else if (d) { e.preventDefault(); it[(i + d + n) % n].focus() }
+    else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); it[e.key === 'Home' ? 0 : n - 1].focus() }
+  }
+  a.setAttribute('aria-expanded', true)
+  document.body.append(w)
+  draw(items)
+  if (!matchMedia('(max-width: 599px)').matches) {
+    const r = a.getBoundingClientRect(), bw = m.offsetWidth, bh = m.offsetHeight
+    m.style.left = Math.max(8, Math.min(r.right - bw, innerWidth - bw - 8)) + 'px'
+    m.style.top = (r.bottom + bh + 8 > innerHeight ? Math.max(8, r.top - bh - 4) : r.bottom + 4) + 'px'
+  }
+}
+
 // ---------- forms
 const inp = (label, name, v = '', x = '') => `<label class=fl><span>${label}</span><input name=${name} value="${esc(v)}" ${x}></label>`
-const chk = (label, name, on) => `<label class=ck><input type=checkbox name=${name}${on ? ' checked' : ''}><span>${label}</span></label>`
+const chk = (label, name, on) => `<label class=ck><span>${label}</span><input type=checkbox role=switch name=${name}${on ? ' checked' : ''}></label>`
+const gr = s => `<div class=gr>${s}</div>`
 const strip = ({ id, bookmarks, ...v }) => v
 
-function dialog({ title, body, ok = 'Save', save, remove, name }) {
+function dialog({ title, body, ok = 'Save', save, remove, name, big }) {
   const fk = trig // Safari does not focus a clicked button, so the opener is remembered explicitly
   trig = ''
-  const d = h(`<dialog class=dlg aria-labelledby=dt><form><header><h2 id=dt>${esc(title)}</h2><button type=button class=x data-x aria-label=Close>${ic(CLOSE)}</button></header>
-<div class=bd>${body}</div><p class=err role=alert hidden></p>
-<footer>${remove ? '<span class=nm><button type=button class="btn danger" data-del>Delete</button></span>' : ''}<span class=sp></span>
-<span class=nm><button type=button class=btn data-x>Cancel</button><button class="btn pri">${ok}</button></span>
-<span class=cf><span>Delete “${esc(name)}”?</span><button type=button class=btn data-no>Keep</button><button type=button class="btn danger" data-yes>Yes, delete</button></span></footer></form></dialog>`)
-  const f = $('form', d), err = $('.err', d), foot = $('footer', d)
+  const sv = `<button class="${big ? 'btn pri wide' : 'tbn pri'}">${ok}</button>`
+  const d = h(`<dialog class="dlg glass" aria-labelledby=dt><form><i class=grab></i><header><button type=button class=tbn data-x>Cancel</button><h2 id=dt>${esc(title)}</h2>${big ? '<span></span>' : sv}</header>
+<div class=bd>${body}${big ? sv : ''}${remove ? '<div class=gr><button type=button class=dl data-del>Delete</button></div>' : ''}</div><p class=err role=alert hidden></p>
+<div class=cf hidden><p role=alert></p><span><button type=button class=btn data-no>Keep editing</button><button type=button class="btn danger" data-yes></button></span></div></form></dialog>`)
+  const f = $('form', d), err = $('.err', d), cf = $('.cf', d)
+  let dirty = false, yes, back
   d.fail = m => { err.textContent = m; err.hidden = false }
   const run = async fn => {
     err.hidden = true
-    $$('footer button', d).forEach(b => b.disabled = true)
+    $$('button', f).forEach(b => b.disabled = true)
     try { await fn(); d.close() } catch (e) { d.fail(e.message) }
-    $$('footer button', d).forEach(b => b.disabled = false)
+    $$('button', f).forEach(b => b.disabled = false)
   }
+  const ask = (msg, label, fn, from) => {
+    $('p', cf).textContent = msg
+    $('[data-yes]', cf).textContent = label
+    $('[data-no]', cf).textContent = fn === yesDiscard ? 'Keep editing' : 'Keep'
+    yes = fn
+    back = from
+    cf.hidden = false
+    $('[data-no]', cf).focus()
+  }
+  const yesDiscard = () => d.close()
+  const leave = from => dirty ? ask('Discard changes?', 'Discard', yesDiscard, from) : d.close()
   let dn
   d.onpointerdown = e => { dn = e.target }
+  f.oninput = e => { if (!e.target.matches('[data-ps],[type=file]')) dirty = true }
   f.onsubmit = e => { e.preventDefault(); run(() => save(new FormData(f))) }
+  d.oncancel = e => { if (dirty) { e.preventDefault(); leave(document.activeElement) } }
   d.onclick = e => {
     const t = e.target
-    if ((t === d && dn === d) || t.closest('[data-x]')) d.close()
-    else if (t.closest('[data-del]')) { foot.dataset.c = 1; $('[data-yes]', d).focus() }
-    else if (t.closest('[data-no]')) { delete foot.dataset.c; $('[data-del]', d).focus() }
-    else if (t.closest('[data-yes]')) run(remove)
+    if (t === d && dn === d) leave(null)
+    else if (t.closest('[data-x]')) leave(t.closest('[data-x]'))
+    else if (t.closest('[data-del]')) ask(`Delete “${name}”?`, 'Yes, delete', () => run(remove), t.closest('[data-del]'))
+    else if (t.closest('[data-no]')) { cf.hidden = true; back?.focus() }
+    else if (t.closest('[data-yes]')) { cf.hidden = true; yes() }
   }
   d.onclose = () => { d.remove(); ($(`[data-fk="${CSS.escape(fk || '')}"]`) || (on ? $('.pri', tb) : fab))?.focus() }
   document.body.append(d)
@@ -134,78 +186,93 @@ function wireIcon(d) {
       if (my === n) pg.innerHTML = names.map(x => `<button type=button class=pi data-n="${esc(x)}" title="${esc(x)}" aria-label="${esc(x)}">${m[x] || ''}</button>`).join('') || '<small>No icons found</small>'
     } catch (e) { d.fail(e.message) }
   })
-  pg.onclick = e => { const b = e.target.closest('[data-n]'); if (b) { i.value = b.dataset.n; prev() } }
+  const set = v => { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })) } // the event marks the sheet dirty
+  pg.onclick = e => { const b = e.target.closest('[data-n]'); if (b) set(b.dataset.n) }
   $('[data-up]', d).onclick = () => file.click()
   file.onchange = async () => {
     const fd = new FormData()
     fd.append('file', file.files[0])
-    try { i.value = (await api('POST', '/api/uploads', fd)).icon; prev() } catch (e) { d.fail(e.message) }
+    try { set((await api('POST', '/api/uploads', fd)).icon) } catch (e) { d.fail(e.message) }
     file.value = ''
   }
   prev()
 }
 
-const pub = (o, hid = true) => `<div class=cks>${chk('Public (shown to visitors who are not logged in)', 'public', o.public)}${hid ? chk('Hidden (only visible while editing)', 'hidden', o.hidden) : ''}</div>`
+const pub = (o, hid = true) => gr(chk('Public (shown to visitors who are not logged in)', 'public', o.public) + (hid ? chk('Hidden (only visible while editing)', 'hidden', o.hidden) : ''))
 const text = (f, k) => f.get(k).trim()
 const reorder = (url, ids) => api('PUT', url, { ids })
 const swapId = (ids, a, b) => ids.map(i => i === a ? b : i)
 
+const del = {
+  async app(o) {
+    const ids = D.apps.map(x => x.id)
+    await api('DELETE', '/api/apps/' + o.id)
+    await refresh()
+    toast(`Deleted “${o.name}”`, async () => {
+      const r = await api('POST', '/api/apps', strip(o))
+      await reorder('/api/apps/order', swapId(ids, o.id, r.id))
+      await refresh()
+    })
+  },
+  async category(o) {
+    const ids = D.categories.map(x => x.id)
+    await api('DELETE', '/api/categories/' + o.id)
+    await refresh()
+    toast(`Deleted “${o.name}” and its ${o.bookmarks.length} bookmarks`, async () => {
+      const r = await api('POST', '/api/categories', strip(o))
+      for (const b of o.bookmarks) await api('POST', `/api/categories/${r.id}/bookmarks`, strip(b))
+      await reorder('/api/categories/order', swapId(ids, o.id, r.id))
+      await refresh()
+    })
+  },
+  async bookmark(o, cid) {
+    const ids = C.get(cid).bookmarks.map(x => x.id)
+    await api('DELETE', '/api/bookmarks/' + o.id)
+    await refresh()
+    toast(`Deleted “${o.name}”`, async () => {
+      const r = await api('POST', `/api/categories/${cid}/bookmarks`, strip(o))
+      await reorder(`/api/categories/${cid}/bookmarks/order`, swapId(ids, o.id, r.id))
+      await refresh()
+    })
+  },
+}
+
 function appForm(a) {
   const n = !a, o = a || { name: '', url: '', description: '', icon: '', public: true, hidden: false }
-  const ids = D.apps.map(x => x.id)
   wireIcon(dialog({
     title: n ? 'Add app' : 'Edit app', name: o.name,
-    body: inp('Name', 'name', o.name, 'required maxlength=100') + inp('URL', 'url', o.url, 'type=url required inputmode=url autocapitalize=off placeholder=https://') +
-      inp('Description', 'description', o.description, 'maxlength=500') + iconField(o.icon) + pub(o),
+    body: gr(inp('Name', 'name', o.name, 'required maxlength=100') + inp('URL', 'url', o.url, 'type=url required inputmode=url autocapitalize=off placeholder=https://') +
+      inp('Description', 'description', o.description, 'maxlength=500')) + gr(iconField(o.icon)) + pub(o),
     save: async f => {
       const v = { name: text(f, 'name'), url: text(f, 'url'), description: text(f, 'description'), icon: text(f, 'icon'), public: f.has('public'), hidden: f.has('hidden') }
       await (n ? api('POST', '/api/apps', v) : api('PUT', '/api/apps/' + o.id, v))
       await refresh()
     },
-    remove: n ? null : async () => {
-      await api('DELETE', '/api/apps/' + o.id)
-      await refresh()
-      toast(`Deleted “${o.name}”`, async () => {
-        const r = await api('POST', '/api/apps', strip(o))
-        await reorder('/api/apps/order', swapId(ids, o.id, r.id))
-        await refresh()
-      })
-    },
+    remove: n ? null : () => del.app(o),
   }))
 }
 
 function catForm(c) {
   const n = !c, o = c || { name: '', public: true, hidden: false }
-  const ids = D.categories.map(x => x.id)
   dialog({
     title: n ? 'Add category' : 'Edit category', name: o.name,
-    body: inp('Name', 'name', o.name, 'required maxlength=100') + pub(o),
+    body: gr(inp('Name', 'name', o.name, 'required maxlength=100')) + pub(o),
     save: async f => {
       const v = { name: text(f, 'name'), public: f.has('public'), hidden: f.has('hidden') }
       await (n ? api('POST', '/api/categories', v) : api('PUT', '/api/categories/' + o.id, v))
       await refresh()
     },
-    remove: n ? null : async () => {
-      await api('DELETE', '/api/categories/' + o.id)
-      await refresh()
-      toast(`Deleted “${o.name}” and its ${o.bookmarks.length} bookmarks`, async () => {
-        const r = await api('POST', '/api/categories', strip(o))
-        for (const b of o.bookmarks) await api('POST', `/api/categories/${r.id}/bookmarks`, strip(b))
-        await reorder('/api/categories/order', swapId(ids, o.id, r.id))
-        await refresh()
-      })
-    },
+    remove: n ? null : () => del.category(o),
   })
 }
 
 function bmForm(b, cid) {
   const n = !b, o = b || { name: '', url: '', icon: '', public: true }
-  const ids = C.get(cid).bookmarks.map(x => x.id)
   const opts = D.categories.map(c => `<option value="${c.id}"${c.id === cid ? ' selected' : ''}>${esc(c.name)}</option>`).join('')
   wireIcon(dialog({
     title: n ? 'Add bookmark' : 'Edit bookmark', name: o.name,
-    body: inp('Name', 'name', o.name, 'required maxlength=100') + inp('URL', 'url', o.url, 'type=url required inputmode=url autocapitalize=off placeholder=https://') +
-      iconField(o.icon) + `<label class=fl><span>Category</span><select name=cat>${opts}</select></label>` + pub(o, false),
+    body: gr(inp('Name', 'name', o.name, 'required maxlength=100') + inp('URL', 'url', o.url, 'type=url required inputmode=url autocapitalize=off placeholder=https://') +
+      `<label class=fl><span>Category</span><select name=cat>${opts}</select></label>`) + gr(iconField(o.icon)) + pub(o, false),
     save: async f => {
       const v = { name: text(f, 'name'), url: text(f, 'url'), icon: text(f, 'icon'), public: f.has('public') }, to = f.get('cat')
       if (n) await api('POST', `/api/categories/${to}/bookmarks`, v)
@@ -215,22 +282,14 @@ function bmForm(b, cid) {
       }
       await refresh()
     },
-    remove: n ? null : async () => {
-      await api('DELETE', '/api/bookmarks/' + o.id)
-      await refresh()
-      toast(`Deleted “${o.name}”`, async () => {
-        const r = await api('POST', `/api/categories/${cid}/bookmarks`, strip(o))
-        await reorder(`/api/categories/${cid}/bookmarks/order`, swapId(ids, o.id, r.id))
-        await refresh()
-      })
-    },
+    remove: n ? null : () => del.bookmark(o, cid),
   }))
 }
 
 function login() {
   dialog({
-    title: 'Log in to edit', ok: 'Log in',
-    body: inp('Password', 'password', '', 'type=password required autocomplete=current-password') + chk('Keep me logged in for 30 days', 'remember'),
+    title: 'Log in to edit', ok: 'Log in', big: true,
+    body: gr(inp('Password', 'password', '', 'type=password required autocomplete=current-password') + chk('Keep me logged in for 30 days', 'remember')),
     save: async f => {
       await api('POST', '/api/login', { password: f.get('password'), remember: f.has('remember') })
       sessionStorage.setItem('flame-edit', '1')
@@ -242,7 +301,7 @@ function login() {
 
 function editCard(card) {
   const id = card.dataset.id, k = card.dataset.kind
-  trig = `${k}:${id}:e`
+  trig = `${k}:${id}:o`
   if (k === 'app') appForm(A.get(id))
   else if (k === 'category') catForm(C.get(id))
   else bmForm(...B.get(id))
@@ -258,15 +317,14 @@ function decorate() {
     const l = D.layout.find(x => x.id === s.dataset.section)
     if (!l) return
     const nm = KIND[l.kind], cols = $('.grid', s) && l.kind !== 'header'
-    s.prepend(h(`<div class="ex sbar">${grip('sec:' + l.id, 'section ' + nm)}<b>${nm}</b>
-<div class=seg role=group aria-label="Width of ${nm}">${['full', 'half', 'third'].map(v => `<button type=button data-span=${v} aria-pressed=${l.span === v}>${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}</div>
+    s.prepend(h(`<div class="ex sbar">${grip('sec:' + l.id, 'section ' + nm)}${DEF[l.kind] ? `<label class=stl>${ic(PEN)}<span class=sr>Title of ${nm}</span><input data-title value="${esc(l.title)}" placeholder="${DEF[l.kind]}" maxlength=40></label>` : `<b>${nm}</b>`}
+<div class=seg role=group aria-label="Width of ${nm}">${['full', 'half', 'third', 'fill'].map(v => `<button type=button data-span=${v} aria-pressed=${l.span === v}>${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}</div>
 ${cols ? `<div class=stp role=group aria-label="Columns of ${nm}"><button type=button data-col=-1 aria-label="Fewer columns">−</button><output>${l.columns || 4}</output><button type=button data-col=1 aria-label="More columns">+</button></div>` : ''}</div>`))
   })
   $$('[data-kind][data-id]').forEach(c => {
     const k = c.dataset.kind, id = c.dataset.id, o = k === 'bookmark' ? B.get(id)?.[0] : (k === 'app' ? A : C).get(id)
     if (!o) return
-    c.insertAdjacentHTML('beforeend', `${grip(`${k}:${id}:m`, o.name).replace('class=eh', 'class="ex eh"')}<span class="ex ea"><button type=button data-act=edit data-fk="${k}:${id}:e" aria-label="Edit ${esc(o.name)}" title=Edit>${ic(PEN)}</button>${k === 'bookmark' ? '' :
-      `<button type=button data-act=vis data-fk="${k}:${id}:v" aria-label="${o.hidden ? 'Show' : 'Hide'} ${esc(o.name)}" title="${o.hidden ? 'Show' : 'Hide'}">${eye(o.hidden)}</button>`}</span>`)
+    c.insertAdjacentHTML('beforeend', `${grip(`${k}:${id}:m`, o.name).replace('class=eh', 'class="ex eh"')}<button type=button class="ex em" data-fk="${k}:${id}:o" aria-haspopup=menu aria-expanded=false aria-label="Actions for ${esc(o.name)}" title=Actions>${ic(DOTS)}</button>`)
   })
   $$('main a, main img').forEach(a => { a.draggable = false })
   $('.apps ul.grid')?.insertAdjacentHTML('beforeend', `<li class="ex card add">${add('app', 'Add app', 'data-fk=add:app')}</li>`)
@@ -281,30 +339,35 @@ ${cols ? `<div class=stp role=group aria-label="Columns of ${nm}"><button type=b
 let lq = Promise.resolve()
 const saveLayout = () => { lq = lq.then(() => api('PUT', '/api/layout', D.layout)).catch(e => { fail(e); return refresh() }) }
 
-async function vis(card, b) {
+async function vis(card) {
   const k = card.dataset.kind, o = (k === 'app' ? A : C).get(card.dataset.id), hid = !o.hidden
   const set = v => {
     o.hidden = v
     card.classList.toggle('hidden-item', v)
     card.toggleAttribute('data-hidden', v)
-    b.innerHTML = eye(v)
-    b.title = v ? 'Show' : 'Hide'
-    b.setAttribute('aria-label', `${v ? 'Show' : 'Hide'} ${o.name}`)
   }
   set(hid)
   try { await api('PUT', (k === 'app' ? '/api/apps/' : '/api/categories/') + o.id, k === 'app' ? o : { name: o.name, public: o.public, hidden: hid }) } catch (e) { set(!hid); fail(e) }
 }
 
+function cardMenu(b) {
+  const card = b.closest('[data-kind]'), k = card.dataset.kind, id = card.dataset.id, [bm, cid] = k === 'bookmark' ? B.get(id) : [], o = bm || (k === 'app' ? A : C).get(id)
+  menu(b, [{ t: 'Edit', f: () => editCard(card) },
+    ...k === 'bookmark' ? [] : [{ t: o.hidden ? 'Show' : 'Hide', f: () => vis(card) }],
+    { t: 'Move earlier', f: () => step(card, -1, k === 'bookmark') },
+    { t: 'Move later', f: () => step(card, 1, k === 'bookmark') },
+    { t: 'Delete', danger: 1, ask: `Delete “${o.name}”?`, f: () => del[k](o, cid).catch(fail) }], 'Actions for ' + o.name)
+}
+
 document.addEventListener('click', e => {
   if (!on) return
   if (Date.now() - suppress < 400) { e.preventDefault(); return }
-  const b = e.target.closest('.ex button')
+  const b = e.target.closest('.ex button, .em')
   if (b) {
     e.preventDefault()
     trig = b.dataset.fk || ''
-    const d = b.dataset, card = b.closest('[data-kind]'), sec = b.closest('[data-section]'), l = sec && D.layout.find(x => x.id === sec.dataset.section)
-    if (d.act === 'edit') editCard(card)
-    else if (d.act === 'vis') vis(card, b)
+    const d = b.dataset, sec = b.closest('[data-section]'), l = sec && D.layout.find(x => x.id === sec.dataset.section)
+    if (b.classList.contains('em')) cardMenu(b)
     else if (d.act === 'app') appForm()
     else if (d.act === 'cat') catForm()
     else if (d.act === 'bm') bmForm(null, d.cat)
@@ -325,22 +388,40 @@ document.addEventListener('click', e => {
   if (card && e.target.closest('a, summary')) { e.preventDefault(); editCard(card) }
 }, true)
 
-// ---------- toolbar
-const tb = h(`<div class=etb role=toolbar aria-label="Edit mode" hidden><button type=button class="btn pri" data-t=done>Done</button>
-<button type=button class=btn data-t=sort>Sort A→Z</button><a class=btn href=/settings>Settings</a><button type=button class=btn data-t=out>Log out</button></div>`)
+// A renamed title saves with the layout; an empty one falls back to the default heading.
+document.addEventListener('change', e => {
+  const i = e.target.closest?.('[data-title]'), sec = i?.closest('[data-section]'), l = sec && D.layout.find(x => x.id === sec.dataset.section)
+  if (!on || !l) return
+  l.title = i.value = i.value.trim()
+  $('h2', sec).textContent = l.title || i.placeholder
+  saveLayout()
+})
+
+// ---------- edit bar
+const MORE = [['sort', 'Sort A→Z'], ['set', 'Settings'], ['out', 'Log out']]
+const tb = h(`<div class="eb glass" role=toolbar aria-label="Edit mode" hidden><button type=button class="btn pri" data-t=done>Done</button>
+<button type=button class=btn data-t=add data-fk=t:add aria-haspopup=menu aria-expanded=false>${ic(PLUS)}Add</button>
+${MORE.map(([t, l]) => `<button type=button class="btn lg" data-t=${t}>${l}</button>`).join('')}
+<button type=button class="btn sm" data-t=more data-fk=t:more aria-haspopup=menu aria-expanded=false aria-label="More actions" title="More">${ic(DOTS)}</button></div>`)
 document.body.append(tb)
-tb.onclick = async e => {
-  const t = e.target.closest('[data-t]')?.dataset.t
+
+async function sort() {
+  const old = D.apps.map(a => a.id), ids = [...D.apps].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })).map(a => a.id)
+  try {
+    await reorder('/api/apps/order', ids)
+    await refresh()
+    toast('Apps sorted A→Z', async () => { await reorder('/api/apps/order', old); await refresh() })
+  } catch (err) { fail(err) }
+}
+const act = { sort, set: () => location.assign('/settings'), out: async () => { await api('POST', '/api/logout').catch(() => {}); location.reload() } }
+tb.onclick = e => {
+  const b = e.target.closest('[data-t]'), t = b?.dataset.t
+  if (!t) return
+  trig = b.dataset.fk || ''
   if (t === 'done') setEdit(false)
-  else if (t === 'out') { await api('POST', '/api/logout').catch(() => {}); location.reload() }
-  else if (t === 'sort') {
-    const old = D.apps.map(a => a.id), ids = [...D.apps].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })).map(a => a.id)
-    try {
-      await reorder('/api/apps/order', ids)
-      await refresh()
-      toast('Apps sorted A→Z', async () => { await reorder('/api/apps/order', old); await refresh() })
-    } catch (err) { fail(err) }
-  }
+  else if (t === 'add') menu(b, [{ t: 'App', f: () => appForm() }, { t: 'Category', f: () => catForm() }], 'Add')
+  else if (t === 'more') menu(b, MORE.filter(([k]) => k !== 'sort' || $('.apps')).map(([k, l]) => ({ t: l, f: act[k] })), 'More actions')
+  else act[t]()
 }
 
 async function setEdit(v) {
@@ -375,6 +456,8 @@ const nameOf = el => el.dataset.kind === 'app' ? A.get(el.dataset.id)?.name : el
 function commit(el, before) {
   const after = state(), name = nameOf(el)
   if (same(before, after)) return
+  const sibs = $$(`:scope > ${SEL[el.dataset.kind || 'section'].replace('main > ', '')}`, el.parentElement)
+  say(`Moved to position ${sibs.indexOf(el) + 1} of ${sibs.length}`)
   q = q.then(async () => {
     try {
       await put(before, after)
@@ -387,7 +470,7 @@ function commit(el, before) {
 // FLIP: record positions, run the DOM change, then animate every sibling from its old spot.
 function flip(sel, fn) {
   const els = $$(sel)
-  els.forEach(e => e.getAnimations().forEach(a => a.cancel()))
+  els.forEach(e => e.getAnimations().forEach(a => a.animationName || a.cancel())) // CSS animations (the jiggle) keep running
   const r0 = new Map(els.map(e => [e, e.getBoundingClientRect()]))
   fn()
   if (reduce.matches) return
@@ -453,7 +536,7 @@ function drop(cancel) {
   const r = d.el.getBoundingClientRect(), done = () => { d.g.remove(); d.el.classList.remove('lifted') }
   if (reduce.matches) done()
   else d.g.animate([{ transform: d.g.style.transform }, { transform: `translate(${r.left}px,${r.top}px)` }], { duration: 150, easing: 'ease-out' }).onfinish = done
-  if (cancel) { done(); refresh().catch(fail) } else commit(d.el, d.before)
+  if (cancel) { done(); say('Move cancelled'); refresh().catch(fail) } else commit(d.el, d.before)
 }
 
 addEventListener('pointerdown', e => {
@@ -482,17 +565,10 @@ addEventListener('touchmove', e => { if (drag && e.cancelable) e.preventDefault(
 addEventListener('contextmenu', e => { if (on && matchMedia('(pointer:coarse)').matches && e.target.closest('[data-id]')) e.preventDefault() })
 addEventListener('dragstart', e => { if (on) e.preventDefault() })
 
-// Keyboard: Alt+arrows move the focused card (or section handle).
+// Keyboard: Alt+arrows move the focused card (or section handle); the tile menu's Move items use the same path.
 const cols = box => getComputedStyle(box).gridTemplateColumns.split(' ').length
-addEventListener('keydown', e => {
-  if (!on) return
-  if (e.key === 'Escape' && drag) return drop(true)
-  if (!e.altKey || !e.key.startsWith('Arrow') || e.target.closest('input,select,textarea')) return
-  const el = e.target.closest('[data-kind],[data-section]')
-  if (!el) return
-  e.preventDefault()
-  const k = el.dataset.kind || 'section', box = el.parentElement, sel = SEL[k], dir = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key]
-  const vert = e.key === 'ArrowUp' || e.key === 'ArrowDown', before = state(), focus = document.activeElement
+function step(el, dir, vert) {
+  const k = el.dataset.kind || 'section', box = el.parentElement, sel = SEL[k], before = state(), focus = document.activeElement
   const sibs = $$(`:scope > ${sel.replace('main > ', '')}`, box), i = sibs.indexOf(el)
   let moved = true
   flip(sel, () => {
@@ -509,7 +585,17 @@ addEventListener('keydown', e => {
       j > i ? sibs[j].after(el) : sibs[j].before(el)
     }
   })
-  if (moved) { focus.focus(); commit(el, before) }
+  if (moved) { focus.focus?.(); commit(el, before) } else say(dir < 0 ? 'Already first' : 'Already last')
+}
+addEventListener('keydown', e => {
+  if (!on) return
+  if (e.key === 'Escape' && drag) return drop(true)
+  if (e.key === 'Enter' && e.target.matches('[data-title]')) return e.target.blur()
+  if (!e.altKey || !e.key.startsWith('Arrow') || e.target.closest('input,select,textarea')) return
+  const el = e.target.closest('[data-kind],[data-section]')
+  if (!el) return
+  e.preventDefault()
+  step(el, { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key], e.key === 'ArrowUp' || e.key === 'ArrowDown')
 })
 
 fab.onclick = enter
