@@ -1,6 +1,7 @@
 services:
   flame:
-    image: pawelmalak/flame:latest
+    image: flamego:latest # build it first: docker build -t flamego:latest .
+    pull_policy: never
     container_name: flame
     restart: unless-stopped
     ports:
