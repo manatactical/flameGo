@@ -1,248 +1,242 @@
 # Flame
 
-![Homescreen screenshot](.github/home.png)
+Self-hosted startpage for your server, rewritten in Go. Flame 3 is **tiny** (a compressed image of about 4 MB, about 8 MB of RAM idle), **fast** (the home page is one server-rendered HTML response), edited from a **GUI** (no file editing) and works well on **mobile**. Its design is inspired by [SUI](https://github.com/jeroenpardon/sui).
 
-## Description
+## Features
 
-Flame is self-hosted startpage for your server. Its design is inspired (heavily) by [SUI](https://github.com/jeroenpardon/sui). Flame is very easy to setup and use. With built-in editors, it allows you to setup your very own application hub in no time - no file editing necessary.
+- Apps and bookmark categories, edited in the browser: add, edit, hide, reorder by drag and drop (mouse, touch and keyboard)
+- Public and private items: visitors who are not logged in see only the public ones
+- Search bar with local filtering, 12 web search providers via prefixes, and your own providers
+- Password login (cookie session) that protects every change
+- Weather widget (temperature, condition, humidity, wind) from [Open-Meteo](https://open-meteo.com/), no API key
+- 16 built-in themes, a custom theme builder and custom CSS
+- Docker and Kubernetes discovery: apps are added from container labels and ingress annotations
+- Icons from Material Design Icons, dashboard-icons, Simple Icons, a URL or an upload
+- Phone layout and installable PWA
+- One static binary, no runtime dependencies: `linux/amd64`, `linux/arm64` and `linux/arm/v7`
 
-## Functionality
-- 📝 Create, update, delete your applications and bookmarks directly from the app using built-in GUI editors
-- 📌 Pin your favourite items to the homescreen for quick and easy access
-- 🔍 Integrated search bar with local filtering, 11 web search providers and ability to add your own
-- 🔑 Authentication system to protect your settings, apps and bookmarks
-- 🔨 Dozens of options to customize Flame interface to your needs, including support for custom CSS, 15 built-in color themes and custom theme builder
-- ☀️ Weather widget with current temperature, cloud coverage and animated weather status
-- 🐳 Docker integration to automatically pick and add apps based on their labels
-
-## Installation
-
-### With Docker (recommended)
-
-[Docker Hub link](https://hub.docker.com/r/pawelmalak/flame)
+## Quick start
 
 ```sh
-docker pull pawelmalak/flame
-
-# for ARM architecture (e.g. RaspberryPi)
-docker pull pawelmalak/flame:multiarch
-
-# installing specific version
-docker pull pawelmalak/flame:2.0.0
+docker run -d --name flame -p 5005:5005 \
+  -v "$PWD/data:/app/data" \
+  -e PASSWORD=change_me \
+  pawelmalak/flame:latest
 ```
 
-#### Deployment
+The container runs as UID 65532, so the data directory must be writable by it: `chown -R 65532 ./data`.
+
+Or with Compose, using [`compose.yaml`](compose.yaml):
 
 ```sh
-# run container
-docker run -p 5005:5005 -v /path/to/data:/app/data -e PASSWORD=change_me pawelmalak/flame
+docker compose up -d
 ```
 
-#### Building images
+Open <http://localhost:5005>. Without `PASSWORD` the page works read-only, login is disabled and a warning is logged. There is no default password.
 
-```sh
-# build image for amd64 only
-docker build -t flame -f .docker/Dockerfile .
+Images: [`pawelmalak/flame`](https://hub.docker.com/r/pawelmalak/flame) (`latest`, `3.0.0`, ...) for amd64, arm64 and armv7.
 
-# build multiarch image for amd64, armv7 and arm64
-# building failed multiple times with 2GB memory usage limit so you might want to increase it
-docker buildx build \
-  --platform linux/arm/v7,linux/arm64,linux/amd64 \
-  -f .docker/Dockerfile.multiarch \
-  -t flame:multiarch .
+## Configuration
+
+| Variable | Default | Description |
+|---|---|---|
+| `PORT` | `5005` | HTTP port |
+| `DATA_DIR` | `/app/data` | Where Flame stores its data |
+| `PASSWORD` | none | Login password. Unset = read-only, no login |
+| `PASSWORD_FILE` | none | Read the password from this file (Docker secret). Wins over `PASSWORD` |
+| `SECRET` | generated | Key that signs session cookies. Unset = generated once in `DATA_DIR/.secret` |
+| `SECRET_FILE` | none | Read `SECRET` from this file |
+| `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker API for discovery, e.g. `tcp://socket-proxy:2375` |
+| `TZ` | UTC | Time zone for the clock |
+
+The image has a `HEALTHCHECK` (`/flame healthcheck`) and the server answers `GET /healthz`.
+
+## Data directory
+
+Everything lives in the volume mounted at `/app/data`. To back up, copy it.
+
+```
+data/
+├── flame.json   settings, layout, apps, categories, bookmarks, search providers, custom themes
+├── flame.css    your custom CSS (edit it directly if you like)
+├── uploads/     uploaded icons
+├── icons/       cache of icons fetched from the internet
+└── .secret      cookie signing key (generated on first start)
 ```
 
-#### Docker-Compose
+## Docker integration
+
+Enable the Docker integration in Settings, then label your containers:
+
+| Label | Description |
+|---|---|
+| `flame.type` | Required. Must start with `app` (`application` or `app`) |
+| `flame.name` | Required. App name |
+| `flame.url` | Required, unless a Traefik `Host` rule is found (v1 `Host:` and v2 ``Host(`...`)`` labels are used as a fallback) |
+| `flame.icon` | Optional. Default `docker`. See [Icons](#icons) |
+
+Use `;` to define several apps in one container: `flame.name=A;B`, `flame.url=https://a;https://b`, `flame.icon=a;b`. The "hide stopped apps" setting hides apps of stopped containers.
 
 ```yaml
-version: '3.6'
+services:
+  jellyfin:
+    image: jellyfin/jellyfin
+    labels:
+      - flame.type=app
+      - flame.name=Jellyfin
+      - flame.url=https://jellyfin.example.com
+      - flame.icon=di:jellyfin
+```
 
+### Giving Flame access to Docker
+
+Mount the socket read-only. Flame runs as non-root, so it also needs the socket's group:
+
+```yaml
 services:
   flame:
-    image: pawelmalak/flame
-    container_name: flame
+    image: pawelmalak/flame:latest
     volumes:
-      - /path/to/host/data:/app/data
-      - /var/run/docker.sock:/var/run/docker.sock # optional but required for Docker integration
-    ports:
-      - 5005:5005
-    secrets:
-      - password # optional but required for (1)
+      - ./data:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    group_add:
+      - "999" # output of: stat -c %g /var/run/docker.sock
+```
+
+Preferred: do not give Flame the socket at all, put a [docker-socket-proxy](https://github.com/Tecnativa/docker-socket-proxy) in front of it. Discovery only lists containers:
+
+```yaml
+services:
+  flame:
+    image: pawelmalak/flame:latest
+    volumes:
+      - ./data:/app/data
     environment:
-      - PASSWORD=change_me
-      - PASSWORD_FILE=/run/secrets/password # optional but required for (1)
-    restart: unless-stopped
+      DOCKER_HOST: tcp://socket-proxy:2375
+    depends_on: [socket-proxy]
 
-# optional but required for Docker secrets (1)
-secrets:
-  password:
-    file: /path/to/secrets/password
+  socket-proxy:
+    image: tecnativa/docker-socket-proxy
+    environment:
+      CONTAINERS: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
 ```
 
-##### Docker Secrets
+For a remote host, set the Docker host in Settings (for example `tcp://192.168.1.10:2375`) instead of using `DOCKER_HOST`.
 
-All environment variables can be overwritten by appending `_FILE` to the variable value. For example, you can use `PASSWORD_FILE` to pass through a docker secret instead of `PASSWORD`. If both `PASSWORD` and `PASSWORD_FILE` are set, the docker secret will take precedent.
+## Kubernetes integration
 
-```bash
-# ./secrets/flame_password
-my_custom_secret_password_123
+Enable the Kubernetes integration in Settings and annotate your ingresses:
 
-# ./docker-compose.yml
-secrets:
-  password:
-    file: ./secrets/flame_password
+```yaml
+metadata:
+  annotations:
+    flame.pawelmalak/type: app
+    flame.pawelmalak/name: My app
+    flame.pawelmalak/url: https://example.com
+    flame.pawelmalak/icon: di:grafana # optional, default "kubernetes"
 ```
 
-#### Skaffold
+Flame reads ingresses through the in-cluster API with its service account, so that account needs this RBAC:
 
-```sh
-# use skaffold
-skaffold dev
+```yaml
+kind: ClusterRole
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: flame
+rules:
+- apiGroups: ["networking.k8s.io"]
+  resources: ["ingresses"]
+  verbs: ["get", "list", "watch"]
 ```
 
-### Without Docker
+Bind it with a `ClusterRoleBinding` to the service account Flame runs as. Examples are in [`k8s/base`](k8s/base).
 
-Follow instructions from wiki: [Installation without Docker](https://github.com/pawelmalak/flame/wiki/Installation-without-docker)
+## Icons
+
+An icon is a string with an optional prefix:
+
+| Syntax | Source |
+|---|---|
+| `docker` or `mdi:docker` | [Material Design Icons](https://pictogrammers.com/library/mdi/). Bare names are read as `mdi:`, so Flame 2 icons keep working |
+| `di:jellyfin` | [dashboard-icons](https://github.com/homarr-labs/dashboard-icons) (app logos) |
+| `si:github` | [Simple Icons](https://simpleicons.org/) |
+| `https://example.com/icon.png` | Any image URL |
+| an uploaded file | Upload it in the editor. It is served with a restrictive CSP, so an uploaded SVG cannot run script |
+
+`di:`, `si:` and URL icons are fetched by the server, not your browser, and cached in `data/icons/`.
+
+## Search
+
+Type a prefix, a space and your query, for example `/g what is docker`. Without a prefix, Flame filters your apps and bookmarks.
+
+| Prefix | Provider | Prefix | Provider |
+|---|---|---|---|
+| `/l` | Local search | `/r` | Reddit |
+| `/d` | DuckDuckGo | `/sp` | Spotify |
+| `/g` | Google | `/mv` | The Movie Database |
+| `/yt` | YouTube | `/td` | Tidal |
+| `/w` | Wikipedia | `/dz` | Deezer |
+| `/im` | IMDb | `/ds` | Disroot |
+
+Add your own providers in Settings (a name, a prefix and a URL template).
+
+## Themes and custom CSS
+
+Sixteen themes are built in: blackboard, gazette, espresso, cab, cloud, lime, white, tron, blues, passion, chalk, paper, neon, pumpkin, onedark and mint. A theme is three colors (background, primary, accent); make your own in the theme editor. For anything else use custom CSS, which is saved in `data/flame.css` and loaded after the built-in styles.
+
+## Upgrading from Flame 2.x
+
+Flame 3 is a new codebase and **does not read `db.sqlite` itself**. A one-shot migration image does it once. Your old files are left untouched.
+
+1. Stop Flame 2 and back up your data directory: `cp -a /path/to/data /path/to/data.flame2`.
+2. Run the migrator against the same directory:
+
+   ```sh
+   docker run --rm -v /path/to/data:/app/data pawelmalak/flame:migrate
+   ```
+
+   It reads `db.sqlite`, `config.json`, `themes.json`, `customQueries.json`, `flame.css` and `uploads/`, writes `flame.json`, and prints how many items of each kind were migrated or skipped. Add `-force` to replace an existing `flame.json` (the old one is saved as `flame.json.bak`). When run as root, it also changes the owner of the directory to 65532, which the new image needs.
+3. Start the new image on the same directory (`pawelmalak/flame:latest`, see [Quick start](#quick-start)). If it finds `db.sqlite` but no `flame.json`, it starts empty and logs the migrate command.
+
+**Rollback:** the old files are unchanged, so run the Flame 2 image again on the same directory. If you changed the owner of the directory, `chown -R` it back to the user Flame 2 ran as (root by default).
+
+### What changes
+
+- **No default password.** Set `PASSWORD` or `PASSWORD_FILE`. Without it the page is read-only.
+- **Non-root container (UID 65532).** A volume owned by root needs a one-time `chown -R 65532 /path/to/data` (the migrator does it for you), or `user: "0:0"` in Compose.
+- **Docker discovery** needs `group_add` with the socket's group, or a docker-socket-proxy (recommended). See [Docker integration](#docker-integration).
+- **New JSON API.** Anything scripting against `/api/*` must be updated, and old `Authorization-Flame` tokens are invalid. Login uses a signed cookie.
+- **Weather uses Open-Meteo.** No API key is needed; your latitude and longitude carry over. The WeatherAPI key is not used.
+- **Ordering is manual.** The `useOrdering` setting (createdAt, name, orderId) is gone; items keep their current order and you can reorder them by dragging.
+- **Pinning became hiding.** There are no separate `/applications` and `/bookmarks` pages; unpinned items are hidden items that show only in edit mode.
+- `unpinStoppedApps` is now `hideStoppedApps`. `NODE_ENV` and `VERSION` environment variables are gone.
+- The Docker labels and Kubernetes annotations are unchanged.
 
 ## Development
 
-### Technology
-
-- Backend
-  - Node.js + Express
-  - Sequelize ORM + SQLite
-- Frontend
-  - React
-  - Redux
-  - TypeScript
-- Deployment
-  - Docker
-  - Kubernetes
-
-### Creating dev environment
+Go only: no Node, no npm, no build step for the frontend.
 
 ```sh
-# clone repository
 git clone https://github.com/pawelmalak/flame
 cd flame
 
-# run only once
-npm run dev-init
+go run .                  # http://localhost:5005, data in ./data
+go test ./...
+go vet ./...
 
-# start backend and frontend development servers
-npm run dev
+# the migrator is a separate module (it links SQLite)
+cd cmd/flame-migrate && go test ./...
+
+# images
+docker build -t flame .                              # main image
+docker build --target migrate -t flame:migrate .     # migrator
+docker buildx build --platform linux/amd64,linux/arm64,linux/arm/v7 -t flame .
 ```
 
-## Screenshots
+Measured so far, before the UI was finished: compressed `scratch` images of 4.2 MB (amd64), 3.8 MB (arm64) and 4.1 MB (armv7), and 8.2 MiB of idle RSS.
 
-![Apps screenshot](.github/apps.png)
+## License
 
-![Bookmarks screenshot](.github/bookmarks.png)
-
-![Settings screenshot](.github/settings.png)
-
-![Themes screenshot](.github/themes.png)
-
-## Usage
-
-### Authentication
-
-Visit [project wiki](https://github.com/pawelmalak/flame/wiki/Authentication) to read more about authentication
-
-### Search bar
-
-#### Searching
-
-The default search setting is to search through all your apps and bookmarks. If you want to search using specific search engine, you need to type your search query with selected prefix. For example, to search for "what is docker" using google search you would type: `/g what is docker`.
-
-For list of supported search engines, shortcuts and more about searching functionality visit [project wiki](https://github.com/pawelmalak/flame/wiki/Search-bar).
-
-### Setting up weather module
-
-1. Obtain API Key from [Weather API](https://www.weatherapi.com/pricing.aspx).
-   > Free plan allows for 1M calls per month. Flame is making less then 3K API calls per month.
-2. Get lat/long for your location. You can get them from [latlong.net](https://www.latlong.net/convert-address-to-lat-long.html).
-3. Enter and save data. Weather widget will now update and should be visible on Home page.
-
-### Docker integration
-
-In order to use the Docker integration, each container must have the following labels:
-
-```yml
-labels:
-  - flame.type=application # "app" works too
-  - flame.name=My container
-  - flame.url=https://example.com
-  - flame.icon=icon-name # optional, default is "docker"
-# - flame.icon=custom to make changes in app. ie: custom icon upload
-```
-
-> "Use Docker API" option must be enabled for this to work. You can find it in Settings > Docker
-
-You can also set up different apps in the same label adding `;` between each one.
-
-```yml
-labels:
-  - flame.type=application
-  - flame.name=First App;Second App
-  - flame.url=https://example1.com;https://example2.com
-  - flame.icon=icon-name1;icon-name2
-```
-
-If you want to use a remote docker host follow this instructions in the host:
-
-- Open the file `/lib/systemd/system/docker.service`, search for `ExecStart` and edit the value
-
-```text
-ExecStart=/usr/bin/dockerd -H tcp://0.0.0.0:${PORT} -H unix:///var/run/docker.sock
-```
-
->The above command will bind the docker engine server to the Unix socket as well as TCP port of your choice. “0.0.0.0” means docker-engine accepts connections from all IP addresses.
-
-- Restart the daemon and Docker service
-
-```shell
-sudo systemctl daemon-reload
-sudo service docker restart
-```
-
-- Test if it is working
-
-```shell
-curl http://${IP}:${PORT}/version
-```
-
-### Kubernetes integration
-
-In order to use the Kubernetes integration, each ingress must have the following annotations:
-
-```yml
-metadata:
-  annotations:
-  - flame.pawelmalak/type=application # "app" works too
-  - flame.pawelmalak/name=My container
-  - flame.pawelmalak/url=https://example.com
-  - flame.pawelmalak/icon=icon-name # optional, default is "kubernetes"
-```
-
-> "Use Kubernetes Ingress API" option must be enabled for this to work. You can find it in Settings > Docker
-
-### Import HTML Bookmarks (Experimental)
-
-- Requirements
-  - python3
-  - pip packages: Pillow, beautifulsoup4
-- Backup your `db.sqlite` before running script!
-- Known Issues:
-  - generated icons are sometimes incorrect
-
-```bash
-pip3 install Pillow, beautifulsoup4
-
-cd flame/.dev
-python3 bookmarks_importer.py --bookmarks <path to bookmarks.html> --data <path to flame data folder>
-```
-
-### Custom CSS and themes
-
-See project wiki for [Custom CSS](https://github.com/pawelmalak/flame/wiki/Custom-CSS) and [Custom theme with CSS](https://github.com/pawelmalak/flame/wiki/Custom-theme-with-CSS).
+See [LICENSE.md](LICENSE.md).

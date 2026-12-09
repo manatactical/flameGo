@@ -1,6 +1,8 @@
-node_modules
+.git
 .github
-public
-k8s
-skaffold.yaml
+.build
 data
+docs
+k8s
+*.md
+compose.yaml

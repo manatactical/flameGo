@@ -14,15 +14,28 @@ spec:
     spec:
       serviceAccountName: flame
       securityContext:
-        fsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 65532
+        fsGroup: 65532
       containers:
         - name: flame
-          image: shokohsc/flame
+          image: pawelmalak/flame:latest
           ports:
             - name: http
               containerPort: 5005
               protocol: TCP
+          env:
+            - name: PASSWORD
+              valueFrom:
+                secretKeyRef: {name: flame, key: password, optional: true}
           readinessProbe:
             httpGet:
-              path: /
+              path: /healthz
               port: http
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+      volumes:
+        # shortcut: emptyDir loses data on restart; use a PersistentVolumeClaim in production
+        - name: data
+          emptyDir: {}

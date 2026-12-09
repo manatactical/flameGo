@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en" style="--bg:{{.BG}};--fg:{{.FG}};--accent:{{.Accent}};color-scheme:{{.Scheme}}"{{if .Auth}} data-auth="1"{{end}}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="{{.BG}}">
+<title>{{.Title}}</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" href="{{asset "icon-192.png"}}">
+<link rel="apple-touch-icon" href="{{asset "apple-touch-icon.png"}}">
+<link rel="preload" href="/static/fonts/roboto-regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{asset "app.css"}}">
+{{- if .CSSVer}}
+<link rel="stylesheet" href="/flame.css?v={{.CSSVer}}">
+{{- end}}
+<noscript><style>.search{display:none}</style></noscript>
+</head>
+<body>
+<main class="page">
+{{- $s := .S}}
+{{- range .Sections}}
+{{- if eq .Kind "header"}}
+<header class="sec span-{{.Span}}" id="hd" data-section="{{.ID}}" data-g="{{$s.Greetings}}" data-d="{{$s.Days}}" data-m="{{$s.Months}}"{{if $s.AmericanDate}} data-us{{end}}{{if $s.ShowTime}} data-time{{end}}{{if $s.HideDate}} data-nodate{{end}}>
+  <div>
+    {{- if $.DateTime}}
+    <p id="dt">{{$.DateTime}}</p>
+    {{- end}}
+    <h1 id="greet">{{$.Greeting}}</h1>
+  </div>
+  {{- with $.Weather}}
+  <p class="chip" title="{{.Label}}">{{.Icon}}<b>{{.Temp}}</b><span>{{.Extra}}</span></p>
+  {{- end}}
+</header>
+{{- else if eq .Kind "search"}}
+<form class="sec search span-{{.Span}}" role="search" action="#" data-section="{{.ID}}">
+  <p id="sstat" role="status"></p>
+  <label>{{$.Search}}<span class="sr">Search</span>
+    <input id="q" type="search" placeholder="Search" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search">
+  </label>
+</form>
+{{- else if eq .Kind "apps"}}
+<section class="sec apps span-{{.Span}}" aria-labelledby="h-apps" data-section="{{.ID}}">
+  <h2 id="h-apps">Applications</h2>
+  <ul class="grid" style="--cols:{{.Cols}}">
+  {{- range .Apps}}
+    <li class="card app{{if .Hidden}} hidden-item{{end}}" data-kind="app"{{if .ID}} data-id="{{.ID}}"{{end}}{{if .Discovered}} data-discovered{{end}}{{if .Hidden}} data-hidden{{end}}{{if .Private}} data-private{{end}} data-q="{{.Q}}">
+      <a href="{{.URL}}"{{if not $s.AppsSameTab}} target="_blank" rel="noopener"{{end}}>
+        <span class="ico">{{.Icon}}</span>
+        <span class="txt"><b>{{.Name}}</b>{{if .Desc}}<small>{{.Desc}}</small>{{end}}</span>
+      </a>
+    </li>
+  {{- end}}
+  </ul>
+</section>
+{{- else if eq .Kind "bookmarks"}}
+{{- $open := .Open}}
+<section class="sec bms span-{{.Span}}" aria-labelledby="h-bm" data-section="{{.ID}}">
+  <h2 id="h-bm">Bookmarks</h2>
+  <div class="grid" style="--cols:{{.Cols}}">
+  {{- range .Cats}}
+    <details class="card cat{{if .Hidden}} hidden-item{{end}}" data-kind="category" data-id="{{.ID}}"{{if .Hidden}} data-hidden{{end}}{{if .Private}} data-private{{end}}{{if $open}} open{{end}}>
+      <summary>{{.Name}}</summary>
+      <ul>
+      {{- range .Items}}
+        <li class="bm" data-kind="bookmark" data-id="{{.ID}}"{{if .Private}} data-private{{end}} data-q="{{.Q}}">
+          <a href="{{.URL}}"{{if not $s.BookmarksSameTab}} target="_blank" rel="noopener"{{end}}>{{.Icon}}<span>{{.Name}}</span></a>
+        </li>
+      {{- end}}
+      </ul>
+    </details>
+  {{- end}}
+  </div>
+</section>
+{{- end}}
+{{- end}}
+</main>
+{{- if .Weather}}
+<footer><a href="https://open-meteo.com/" rel="noopener">Weather data by Open-Meteo</a></footer>
+{{- end}}
+<button type="button" class="fab" id="edit" aria-label="Edit" data-css="{{asset "edit.css"}}">{{.Edit}}</button>
+<script type="application/json" id="cfg">{{.Cfg}}</script>
+<script type="module">
+const L=()=>import('{{asset "edit.js"}}');document.getElementById('edit').onclick=L
+if(sessionStorage.getItem('flame-edit')&&document.documentElement.dataset.auth)L()
+if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js')
+</script>
+{{- if not .S.HideHeader}}
+<script type="module" src="{{asset "clock.js"}}"></script>
+{{- end}}
+{{- if not .S.HideSearch}}
+<script type="module" src="{{asset "search.js"}}"></script>
+{{- end}}
+</body>
+</html>

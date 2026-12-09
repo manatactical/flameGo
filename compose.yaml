@@ -1,0 +1,27 @@
+services:
+  flame:
+    image: pawelmalak/flame:latest
+    container_name: flame
+    restart: unless-stopped
+    ports:
+      - 5005:5005
+    volumes:
+      # Must be writable by UID 65532: chown -R 65532 /path/to/data
+      - ./data:/app/data
+      # Optional, for Docker discovery (read-only):
+      # - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      PASSWORD: change_me # without a password the page is read-only
+      TZ: Europe/Warsaw
+      # or use a secret instead of PASSWORD:
+      # PASSWORD_FILE: /run/secrets/flame_password
+    # The image runs as non-root; to read the Docker socket add its group:
+    #   stat -c %g /var/run/docker.sock
+    # group_add:
+    #   - "999"
+    # secrets:
+    #   - flame_password
+
+# secrets:
+#   flame_password:
+#     file: ./secrets/flame_password

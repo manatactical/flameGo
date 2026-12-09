@@ -1,3 +1,24 @@
+### v3.0.0 (unreleased)
+Flame is rewritten in Go. It ships as one static binary in a `scratch` image of about 4 MB (compressed) and needs no Node.js, npm or SQLite at runtime.
+
+- Added a server-rendered home page, a phone layout and an installable PWA
+- Added in-place edit mode with drag and drop (mouse, touch and keyboard) for apps, categories and bookmarks
+- Added icon prefixes: `mdi:`, `di:` (dashboard-icons), `si:` (Simple Icons) and image URLs; bare names are still read as Material Design Icons
+- Changed weather to [Open-Meteo](https://open-meteo.com/): no API key needed, latitude and longitude carry over
+- Changed storage to a single `flame.json` file in the data directory
+- Added `PASSWORD_FILE` and `SECRET_FILE`; `DOCKER_HOST` is used for Docker discovery
+- Added multi-arch images (amd64, arm64, armv7) and a GitHub Actions workflow that tests, builds and publishes them
+- Added the `pawelmalak/flame:migrate` image that converts a Flame 2.x data directory (see the README)
+- Docker labels and Kubernetes annotations are unchanged; `unpinStoppedApps` is now `hideStoppedApps`
+
+**Breaking changes**
+- The JSON API is new and old `Authorization-Flame` tokens are invalid
+- There is no default password: without `PASSWORD` the page is read-only
+- The container runs as non-root UID 65532: volumes owned by root need `chown -R 65532`, and Docker discovery needs `group_add` with the socket's group or a docker-socket-proxy
+- Flame 2 data must be migrated once with the migrate image
+- `useOrdering` is removed (manual order only) and pinning is replaced by hiding; `/applications` and `/bookmarks` pages are gone
+- `NODE_ENV` and `VERSION` environment variables are removed
+
 ### v2.4.0 (2026-04-24)
 - Fixed high severity authentication security issues ([#465](https://github.com/pawelmalak/flame/issues/465))
 
