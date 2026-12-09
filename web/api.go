@@ -58,7 +58,11 @@ type idList struct {
 }
 
 func (s *Server) getData(w http.ResponseWriter, r *http.Request) (any, error) {
-	return s.dataFor(r), nil
+	d := s.dataFor(r)
+	if !s.auth.authenticated(r) {
+		d.Settings.DockerHost = "" // may hold internal hosts or credentials; dataFor keeps it for discovery
+	}
+	return d, nil
 }
 
 // dataFor returns the store contents, without private and hidden items for anonymous requests.
@@ -276,16 +280,53 @@ func (s *Server) putQuery(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err := decode(w, r, &q, maxJSON); err != nil {
 		return nil, err
 	}
-	return q, s.store.Update(func(d *store.Data) error { return replace(d.Queries, qPrefix, r.PathValue("prefix"), q) })
+	old := r.PathValue("prefix")
+	return q, s.store.Update(func(d *store.Data) error {
+		if err := replace(d.Queries, qPrefix, old, q); err != nil {
+			return err
+		}
+		if old != q.Prefix { // keep the search settings pointing at an existing prefix
+			if d.Settings.DefaultSearch == old {
+				d.Settings.DefaultSearch = q.Prefix
+			}
+			if d.Settings.SecondarySearch == old {
+				d.Settings.SecondarySearch = q.Prefix
+			}
+		}
+		return nil
+	})
 }
 
 func (s *Server) deleteQuery(w http.ResponseWriter, r *http.Request) (any, error) {
-	return struct{}{}, s.store.Update(func(d *store.Data) error { return remove(&d.Queries, qPrefix, r.PathValue("prefix")) })
+	prefix := r.PathValue("prefix")
+	return struct{}{}, s.store.Update(func(d *store.Data) error {
+		if err := remove(&d.Queries, qPrefix, prefix); err != nil {
+			return err
+		}
+		if d.Settings.DefaultSearch == prefix {
+			d.Settings.DefaultSearch = "l"
+		}
+		if d.Settings.SecondarySearch == prefix {
+			d.Settings.SecondarySearch = "d"
+		}
+		return nil
+	})
+}
+
+// checkThemeName rejects built-in names: resolveTheme would prefer the custom theme, which the UI cannot select or delete.
+func checkThemeName(name string) error {
+	if _, ok := builtinThemes[name]; ok {
+		return &apiErr{http.StatusBadRequest, "\"" + name + "\" is a built-in theme name"}
+	}
+	return nil
 }
 
 func (s *Server) createTheme(w http.ResponseWriter, r *http.Request) (any, error) {
 	var t store.Theme
 	if err := decode(w, r, &t, maxJSON); err != nil {
+		return nil, err
+	}
+	if err := checkThemeName(t.Name); err != nil {
 		return nil, err
 	}
 	return created{t}, s.store.Update(func(d *store.Data) error { d.Themes = append(d.Themes, t); return nil })
@@ -294,6 +335,9 @@ func (s *Server) createTheme(w http.ResponseWriter, r *http.Request) (any, error
 func (s *Server) putTheme(w http.ResponseWriter, r *http.Request) (any, error) {
 	var t store.Theme
 	if err := decode(w, r, &t, maxJSON); err != nil {
+		return nil, err
+	}
+	if err := checkThemeName(t.Name); err != nil {
 		return nil, err
 	}
 	return t, s.store.Update(func(d *store.Data) error { return replace(d.Themes, themeName, r.PathValue("name"), t) })

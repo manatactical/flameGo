@@ -10,6 +10,7 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -29,6 +30,8 @@ type Config struct {
 	Secret     []byte // HMAC key for session cookies
 	LoginDelay time.Duration
 	Version    string // shown on the settings page
+	// TrustedProxies are reverse proxies whose X-Forwarded-For is believed for rate limiting.
+	TrustedProxies []netip.Prefix
 }
 
 type Server struct {
@@ -60,7 +63,7 @@ type created struct{ v any }
 type handler func(w http.ResponseWriter, r *http.Request) (any, error)
 
 func New(st *store.Store, c Config) (*Server, error) {
-	s := &Server{store: st, dir: c.Dir, version: c.Version, auth: newAuth(c.Password, c.Secret, c.LoginDelay), mux: http.NewServeMux()}
+	s := &Server{store: st, dir: c.Dir, version: c.Version, auth: newAuth(c.Password, c.Secret, c.LoginDelay, c.TrustedProxies), mux: http.NewServeMux()}
 	var err error
 	if s.assets, err = loadAssets(); err != nil {
 		return nil, err
@@ -100,14 +103,18 @@ func (s *Server) Handler() http.Handler {
 	})
 }
 
-// crossSite checks Origin, else Sec-Fetch-Site. Requests with neither (curl, scripts) pass.
+// crossSite trusts Sec-Fetch-Site when present (browsers set it, and it survives proxies that
+// rewrite Host), else compares Origin. Requests with neither (curl, scripts) pass.
 func crossSite(r *http.Request) bool {
+	if sf := r.Header.Get("Sec-Fetch-Site"); sf != "" {
+		return sf != "same-origin" && sf != "none"
+	}
 	if o := r.Header.Get("Origin"); o != "" {
 		u, err := url.Parse(o)
 		fwd := r.Header.Get("X-Forwarded-Host")
 		return err != nil || u.Host == "" || (u.Host != r.Host && u.Host != fwd)
 	}
-	return r.Header.Get("Sec-Fetch-Site") == "cross-site"
+	return false
 }
 
 func (s *Server) routes() {

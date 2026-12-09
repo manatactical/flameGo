@@ -149,7 +149,7 @@ qs.onclick = run(async e => {
     const q = D.queries.custom[b.dataset.d]
     await api('DELETE', '/api/queries/' + encodeURIComponent(q.prefix))
     D.queries.custom.splice(b.dataset.d, 1)
-    for (const k of ['defaultSearch', 'secondarySearch']) if (S[k] === q.prefix) S[k] = 'l'
+    for (const [k, def] of [['defaultSearch', 'l'], ['secondarySearch', 'd']]) if (S[k] === q.prefix) S[k] = def // as the server resets them
     drawQ()
   }
 })
@@ -157,7 +157,11 @@ $('#q-cancel').onclick = resetQ
 qf.onsubmit = run(async e => {
   e.preventDefault()
   const c = qf.elements, q = { name: c.name.value.trim(), prefix: c.prefix.value.trim(), template: c.template.value.trim() }
-  if (qe) { await api('PUT', '/api/queries/' + encodeURIComponent(qe), q); D.queries.custom[D.queries.custom.findIndex(x => x.prefix === qe)] = q } else { await api('POST', '/api/queries', q); D.queries.custom.push(q) }
+  if (qe) {
+    await api('PUT', '/api/queries/' + encodeURIComponent(qe), q)
+    D.queries.custom[D.queries.custom.findIndex(x => x.prefix === qe)] = q
+    for (const k of ['defaultSearch', 'secondarySearch']) if (S[k] === qe) S[k] = q.prefix // the server renamed them too
+  } else { await api('POST', '/api/queries', q); D.queries.custom.push(q) }
   resetQ()
   drawQ()
   toast('Provider saved')

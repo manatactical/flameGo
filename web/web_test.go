@@ -6,8 +6,10 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/textproto"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -312,5 +314,125 @@ func TestExportImport(t *testing.T) {
 	}
 	if w := e.call(c, "POST", "/api/import", `{"version":1,"settings":{}}`); w.Code != 400 {
 		t.Fatalf("invalid import accepted: %d", w.Code)
+	}
+}
+
+func TestRateLimitConcurrent(t *testing.T) {
+	e := newEnv(t, "pw")
+	const n = 20
+	var mu sync.Mutex
+	codes := map[int]int{}
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c := e.do("POST", "/api/login", `{"password":"x"}`, nil).Code
+			mu.Lock()
+			codes[c]++
+			mu.Unlock()
+		}()
+	}
+	wg.Wait()
+	if codes[401] != maxFailures || codes[429] != n-maxFailures {
+		t.Fatalf("codes: %v", codes)
+	}
+}
+
+func TestSuccessfulLoginNotCounted(t *testing.T) {
+	e := newEnv(t, "pw")
+	for i := 0; i < 2*maxFailures; i++ {
+		e.login()
+	}
+	if len(e.srv.auth.fails) != 0 {
+		t.Fatalf("fails: %v", e.srv.auth.fails)
+	}
+}
+
+func TestClientIPTrustedProxies(t *testing.T) {
+	a := newAuth("pw", nil, 0, []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("192.168.1.5/32")})
+	ip := func(remote, xff string) string {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr = remote
+		if xff != "" {
+			r.Header.Set("X-Forwarded-For", xff)
+		}
+		return a.clientIP(r)
+	}
+	for _, c := range []struct{ remote, xff, want string }{
+		{"8.8.8.8:1", "1.2.3.4", "8.8.8.8"},
+		{"10.1.1.1:1", "", "10.1.1.1"},
+		{"10.1.1.1:1", "1.2.3.4", "1.2.3.4"},
+		{"10.1.1.1:1", "6.6.6.6, 1.2.3.4", "1.2.3.4"},
+		{"10.1.1.1:1", "1.2.3.4, 192.168.1.5, 10.2.2.2", "1.2.3.4"},
+		{"10.1.1.1:1", "10.3.3.3, 10.2.2.2", "10.3.3.3"},
+	} {
+		if got := ip(c.remote, c.xff); got != c.want {
+			t.Errorf("%s %q: got %s want %s", c.remote, c.xff, got, c.want)
+		}
+	}
+}
+
+func TestCrossSiteFetchMetadata(t *testing.T) {
+	e := newEnv(t, "pw")
+	c := e.login()
+	put := func(sf string) int {
+		// Origin does not match Host, as behind a proxy that rewrites Host.
+		return e.do("PUT", "/api/layout", "[]", map[string]string{"Sec-Fetch-Site": sf, "Origin": "https://flame.example"}, c).Code
+	}
+	if code := put("same-origin"); code != 200 {
+		t.Fatalf("same-origin: %d", code)
+	}
+	if code := put("none"); code != 200 {
+		t.Fatalf("none: %d", code)
+	}
+	for _, sf := range []string{"cross-site", "same-site"} {
+		if code := put(sf); code != 403 {
+			t.Fatalf("%s: %d", sf, code)
+		}
+	}
+}
+
+func TestDockerHostHiddenFromAnonymous(t *testing.T) {
+	e := newEnv(t, "pw")
+	c := e.login()
+	e.srv.store.Update(func(d *store.Data) error { d.Settings.DockerHost = "tcp://internal:2375"; return nil })
+	if got := decodeBody[store.Data](t, e.do("GET", "/api/data", "", nil)).Settings.DockerHost; got != "" {
+		t.Fatalf("anonymous sees %q", got)
+	}
+	if got := decodeBody[store.Data](t, e.call(c, "GET", "/api/data", "")).Settings.DockerHost; got != "tcp://internal:2375" {
+		t.Fatalf("authenticated sees %q", got)
+	}
+}
+
+func TestQuerySettingsFollowRenameAndDelete(t *testing.T) {
+	e := newEnv(t, "pw")
+	c := e.login()
+	e.call(c, "POST", "/api/queries", `{"name":"g","prefix":"g","template":"https://g.io/?q=%s"}`)
+	e.srv.store.Update(func(d *store.Data) error { d.Settings.DefaultSearch, d.Settings.SecondarySearch = "g", "g"; return nil })
+	if w := e.call(c, "PUT", "/api/queries/g", `{"name":"g","prefix":"h","template":"https://g.io/?q=%s"}`); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if s := e.srv.store.Get().Settings; s.DefaultSearch != "h" || s.SecondarySearch != "h" {
+		t.Fatalf("rename: %+v", s)
+	}
+	if w := e.call(c, "DELETE", "/api/queries/h", ""); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if s := e.srv.store.Get().Settings; s.DefaultSearch != "l" || s.SecondarySearch != "d" {
+		t.Fatalf("delete: %+v", s)
+	}
+}
+
+func TestThemeBuiltinNameRejected(t *testing.T) {
+	e := newEnv(t, "pw")
+	c := e.login()
+	body := `{"name":"blackboard","background":"#000","primary":"#111","accent":"#222"}`
+	if w := e.call(c, "POST", "/api/themes", body); w.Code != 400 {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	e.call(c, "POST", "/api/themes", `{"name":"mine","background":"#000","primary":"#111","accent":"#222"}`)
+	if w := e.call(c, "PUT", "/api/themes/mine", body); w.Code != 400 {
+		t.Fatalf("put: %d %s", w.Code, w.Body)
 	}
 }

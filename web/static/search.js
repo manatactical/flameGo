@@ -6,7 +6,8 @@ if (q) {
   const stat = document.getElementById('sstat')
   const isUrl = /^(https?:\/\/(www\.)?)?[a-z0-9]+([-.][a-z0-9]+)*\.[a-z]{2,5}(:\d{1,5})?(\/.*)?$|^(https?:\/\/(www\.)?)?(\d{1,3}\.){3}\d{1,3}$/i
   const parse = v => {
-    const m = v.match(/^\/([a-z]+)[ ](.+)$/i), prefix = m ? m[1] : cfg.d, raw = m ? m[2] : v
+    // Same prefix charset as store.prefixRe.
+    const m = v.match(/^\/([A-Za-z0-9_/!.-]{1,16})[ ](.+)$/), prefix = m ? m[1] : cfg.d, raw = m ? m[2] : v
     return { m, prefix, tpl: cfg.p[prefix], raw, enc: encodeURIComponent(raw), url: isUrl.test(v) }
   }
   let top
@@ -19,7 +20,7 @@ if (q) {
     root.classList.toggle('filtering', !!s)
     document.querySelectorAll('[data-kind=app],[data-kind=bookmark]').forEach(e => { e.hidden = !!s && !e.dataset.q.includes(s) })
     top?.closest('li').classList.remove('top')
-    top = s ? document.querySelector('[data-kind=app]:not([hidden]):not([data-hidden]) a, [data-kind=bookmark]:not([hidden]) a') : null
+    top = s ? document.querySelector('[data-kind=app]:not([hidden]):not([data-hidden]) a, details:not([data-hidden]) [data-kind=bookmark]:not([hidden]) a') : null
     top?.closest('li').classList.add('top')
     status()
   }
@@ -32,8 +33,8 @@ if (q) {
   q.form.onsubmit = e => {
     e.preventDefault()
     const v = q.value, p = parse(v)
-    if (!p.tpl) return note('Prefix not found')
     if (top) return top.click() // honours the link's own target, i.e. the same-tab settings
+    if (!p.tpl) return note('Prefix not found')
     if (p.url) return go(/^\w+:\/\//.test(v) ? v : 'http://' + v)
     if (p.prefix !== 'l') return go(fill(p.tpl, p.enc))
     if (p.raw.trim() && cfg.p[cfg.s]) go(fill(cfg.p[cfg.s], p.enc))

@@ -39,7 +39,7 @@ func Docker(ctx context.Context, host string) ([]App, error) {
 	if socket != "" {
 		client.Transport = &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
-		}}
+		}, DisableKeepAlives: true}
 	}
 	return dockerApps(ctx, client, base)
 }

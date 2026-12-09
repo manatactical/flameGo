@@ -214,3 +214,34 @@ func TestCacheSourcesIndependent(t *testing.T) {
 		t.Errorf("docker failing should keep k8s: %+v", got)
 	}
 }
+
+func TestCacheServesStaleDuringFetch(t *testing.T) {
+	now := time.Unix(1000, 0)
+	block, started := make(chan struct{}), make(chan struct{})
+	calls := 0
+	c := &Cache{
+		now: func() time.Time { return now },
+		docker: func(context.Context, string) ([]App, error) {
+			calls++
+			if calls == 2 {
+				close(started)
+				<-block
+			}
+			return wantDocker(), nil
+		},
+	}
+	o, ctx := Options{Docker: true}, context.Background()
+	c.Get(ctx, o)
+	now = now.Add(time.Minute)
+	done := make(chan struct{})
+	go func() { c.Get(ctx, o); close(done) }()
+	<-started
+	if got := c.Get(ctx, o); !reflect.DeepEqual(got, wantDocker()) {
+		t.Errorf("stale entry not served during fetch: %+v", got)
+	}
+	close(block)
+	<-done
+	if calls != 2 {
+		t.Errorf("calls=%d", calls)
+	}
+}

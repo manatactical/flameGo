@@ -9,6 +9,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"fmt"
+	"hash/fnv"
 	"html/template"
 	"io"
 	"mime"
@@ -65,8 +66,8 @@ type Resolver struct {
 	diBase string // overridable in tests
 	siBase string
 	mu     sync.Mutex
-	urls   map[string]string      // sha256(url) -> url, filled by Render
-	locks  map[string]*sync.Mutex // per cache file, so a remote is fetched once
+	urls   map[string]string // sha256(url) -> url, filled by Render
+	locks  [64]sync.Mutex    // striped by cache file, so a remote is fetched once without a map that grows per request
 }
 
 func New(cacheDir string) *Resolver {
@@ -76,7 +77,6 @@ func New(cacheDir string) *Resolver {
 		diBase: "https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/",
 		siBase: "https://cdn.jsdelivr.net/npm/simple-icons/icons/",
 		urls:   map[string]string{},
-		locks:  map[string]*sync.Mutex{},
 	}
 }
 
@@ -210,13 +210,9 @@ func (r *Resolver) Handler() http.Handler {
 // ensure fetches src into path unless it is already cached. Two files per icon:
 // path (the body, written last, so it marks completion) and path+".ct".
 func (r *Resolver) ensure(src, path, key string) error {
-	r.mu.Lock()
-	l := r.locks[key]
-	if l == nil {
-		l = &sync.Mutex{}
-		r.locks[key] = l
-	}
-	r.mu.Unlock()
+	h := fnv.New32a()
+	h.Write([]byte(key))
+	l := &r.locks[h.Sum32()%uint32(len(r.locks))]
 	l.Lock()
 	defer l.Unlock()
 

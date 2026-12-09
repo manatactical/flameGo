@@ -29,7 +29,7 @@ func Kubernetes(ctx context.Context) ([]App, error) {
 	if !pool.AppendCertsFromPEM(ca) {
 		return nil, fmt.Errorf("invalid CA certificate")
 	}
-	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}}}
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool}, DisableKeepAlives: true}}
 	return k8sApps(ctx, "https://"+net.JoinHostPort(host, port), client, saDir+"token")
 }
 

@@ -46,6 +46,7 @@ Images: [`pawelmalak/flame`](https://hub.docker.com/r/pawelmalak/flame) (`latest
 | `SECRET` | generated | Key that signs session cookies. Unset = generated once in `DATA_DIR/.secret` |
 | `SECRET_FILE` | none | Read `SECRET` from this file |
 | `DOCKER_HOST` | `unix:///var/run/docker.sock` | Docker API for discovery, e.g. `tcp://socket-proxy:2375` |
+| `TRUSTED_PROXIES` | none | Comma-separated IPs or CIDRs of reverse proxies (e.g. `10.0.0.0/8,192.168.1.5`). `X-Forwarded-For` is only trusted from these, for the login rate limit |
 | `TZ` | UTC | Time zone for the clock |
 
 The image has a `HEALTHCHECK` (`/flame healthcheck`) and the server answers `GET /healthz`.
@@ -197,7 +198,7 @@ Flame 3 is a new codebase and **does not read `db.sqlite` itself**. A one-shot m
    ```
 
    It reads `db.sqlite`, `config.json`, `themes.json`, `customQueries.json`, `flame.css` and `uploads/`, writes `flame.json`, and prints how many items of each kind were migrated or skipped. Add `-force` to replace an existing `flame.json` (the old one is saved as `flame.json.bak`). When run as root, it also changes the owner of the directory to 65532, which the new image needs.
-3. Start the new image on the same directory (`pawelmalak/flame:latest`, see [Quick start](#quick-start)). If it finds `db.sqlite` but no `flame.json`, it starts empty and logs the migrate command.
+3. Start the new image on the same directory (`pawelmalak/flame:latest`, see [Quick start](#quick-start)). If it finds `db.sqlite` but no `flame.json`, it starts empty and logs the migrate command, with `-force` because the empty `flame.json` now exists.
 
 **Rollback:** the old files are unchanged, so run the Flame 2 image again on the same directory. If you changed the owner of the directory, `chown -R` it back to the user Flame 2 ran as (root by default).
 
