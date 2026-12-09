@@ -42,7 +42,14 @@
 {{- else if eq .Kind "apps"}}
 <section class="sec apps span-{{.Span}}" aria-labelledby="h-apps" data-section="{{.ID}}">
   <h2 id="h-apps">{{if .Title}}{{.Title}}{{else}}Applications{{end}}</h2>
-  <ul class="grid" style="--cols:{{.Cols}}">
+  {{- $cols := .Cols}}
+  <div class="groups">
+  {{- range .Groups}}
+  <div class="grp span-{{.Span}}"{{if .ID}} data-kind="appcat" data-id="{{.ID}}"{{end}}>
+  {{- if .Name}}
+  <h3>{{.Name}}</h3>
+  {{- end}}
+  <ul class="grid" style="--cols:{{$cols}}">
   {{- range .Apps}}
     <li class="card app{{if .Hidden}} hidden-item{{end}}" data-kind="app"{{if .ID}} data-id="{{.ID}}"{{end}}{{if .Discovered}} data-discovered{{end}}{{if .Hidden}} data-hidden{{end}}{{if .Private}} data-private{{end}} data-q="{{.Q}}">
       <a href="{{.URL}}"{{if not $s.AppsSameTab}} target="_blank" rel="noopener"{{end}}>
@@ -52,6 +59,9 @@
     </li>
   {{- end}}
   </ul>
+  </div>
+  {{- end}}
+  </div>
 </section>
 {{- else if eq .Kind "bookmarks"}}
 {{- $open := .Open}}

@@ -67,16 +67,19 @@
     display: flex; flex-wrap: wrap; gap: 2rem var(--gap);
   }
   .sec { flex: 0 0 100%; min-width: 0; container-type: inline-size }
+  /* App groups wrap like page sections; the span-* widths below apply to them too. */
+  .groups { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1.25rem var(--gap) }
+  .grp { flex: 0 0 100%; min-width: 0; container-type: inline-size }
   @media (min-width: 900px) {
     .span-half { flex-basis: calc((100% - var(--gap)) / 2) }
     .span-third { flex-basis: calc((100% - 2 * var(--gap)) / 3) }
     .span-fill { flex: 1 1 calc((100% - 5 * var(--gap)) / 6) }
   }
-  /* Up to --cols columns, fewer when the section is narrow. */
+  /* Up to --cols columns, fewer when the section is narrow; min(100%, ..) stops a track from outgrowing a narrow group. */
   .grid {
     --min: 13rem;
     display: grid; gap: var(--gap);
-    grid-template-columns: repeat(auto-fill, minmax(max(var(--min), calc(100% / var(--cols, 4) - var(--gap))), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--min), calc(100% / var(--cols, 4) - var(--gap)))), 1fr));
   }
   .apps .grid { --min: 13rem }
 }
@@ -96,6 +99,7 @@
   #dt { margin-bottom: .25rem; font: var(--t-sub); color: var(--muted); font-variant-numeric: tabular-nums }
   h1 { font: var(--t-large); text-wrap: balance }
   .sec > h2 { margin-bottom: .75rem; font: var(--t-title2) }
+  .apps h3 { margin: 0 .75rem .5rem; font: var(--t-headline); color: var(--muted) }
 
   /* Toolbar: the controls layer, top right */
   .tb {
@@ -157,8 +161,9 @@
     .cat > summary { pointer-events: none; &::after { display: none } }
     .cat::details-content { content-visibility: visible }
   }
+  html.filtering .grp:not(:has(li:not([hidden]))) { display: none }
   html.filtering :is(.cat, .apps, .bms):not(:has(li:not([hidden]))) { display: none }
-  html:not(.editing) :is(.apps, .bms) .grid:not(:has(li, details)) { display: none }
+  html:not(.editing) :is(.apps, .bms) .grid:not(:has(li, details)), html:not(.editing) .grp:not(:has(li)) { display: none }
 
   .empty { flex: 0 0 100%; display: grid; justify-items: center; gap: 1rem; padding: 2rem 1rem; text-align: center; color: var(--muted) }
   .add { min-height: 2.75rem; padding: 0 1.5rem; border: 0; border-radius: var(--r-cap); cursor: pointer; font: var(--t-headline); color: var(--fg);

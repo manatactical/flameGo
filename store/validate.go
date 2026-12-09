@@ -128,6 +128,10 @@ func validateSettings(s *Settings) error {
 	return nil
 }
 
+func validSpan(s string) bool {
+	return s == "full" || s == "half" || s == "third" || s == "fill"
+}
+
 func validateLayout(l []Section) error {
 	seen := map[string]bool{}
 	for i := range l {
@@ -141,9 +145,7 @@ func validateLayout(l []Section) error {
 		default:
 			return fmt.Errorf("unknown section kind %q", s.Kind)
 		}
-		switch s.Span {
-		case "full", "half", "third", "fill":
-		default:
+		if !validSpan(s.Span) {
 			return fmt.Errorf("unknown section span %q", s.Span)
 		}
 		if s.Columns < 0 || s.Columns > 12 {
@@ -173,9 +175,32 @@ func Validate(d *Data) error {
 		ids[id] = true
 		return nil
 	}
+	catIDs, catNames := map[string]bool{}, map[string]bool{}
+	for i := range d.AppCategories {
+		c := &d.AppCategories[i]
+		if err := unique(c.ID); err != nil {
+			return err
+		}
+		c.Name = strings.TrimSpace(c.Name)
+		if err := checkName("category name", c.Name); err != nil {
+			return err
+		}
+		k := strings.ToLower(c.Name)
+		if catNames[k] {
+			return fmt.Errorf("duplicate app category %q", c.Name)
+		}
+		catNames[k] = true
+		if !validSpan(c.Span) {
+			return fmt.Errorf("unknown category span %q", c.Span)
+		}
+		catIDs[c.ID] = true
+	}
 	for i := range d.Apps {
 		if err := unique(d.Apps[i].ID); err != nil {
 			return err
+		}
+		if id := d.Apps[i].CategoryID; id != "" && !catIDs[id] {
+			return fmt.Errorf("app %q: unknown category %q", d.Apps[i].Name, id)
 		}
 		if err := ValidateApp(&d.Apps[i]); err != nil {
 			return fmt.Errorf("app %q: %w", d.Apps[i].Name, err)

@@ -206,6 +206,155 @@ func TestAppsCRUDAndOrder(t *testing.T) {
 	}
 }
 
+func TestAppCategories(t *testing.T) {
+	e := newEnv(t, "pw")
+	c := e.login()
+	mkCat := func(body string) string {
+		w := e.call(c, "POST", "/api/app-categories", body)
+		if w.Code != 201 {
+			t.Fatalf("create %s: %d %s", body, w.Code, w.Body)
+		}
+		return decodeBody[store.AppCategory](t, w).ID
+	}
+	dev, ops := mkCat(`{"name":"  Dev  ","span":"half"}`), mkCat(`{"name":"Ops"}`)
+	if got := e.srv.store.Get().AppCategories; got[0].Name != "Dev" || got[0].Span != "half" || got[1].Span != "full" {
+		t.Fatalf("created (name trimmed, span defaults to full): %+v", got)
+	}
+	for _, bad := range []string{`{"name":""}`, `{"name":"   "}`, `{"name":"` + strings.Repeat("é", 101) + `"}`, `{"name":"x","span":"wide"}`, `{"name":"dev"}`} {
+		if w := e.call(c, "POST", "/api/app-categories", bad); w.Code != 400 {
+			t.Errorf("create %.30s: %d", bad, w.Code)
+		}
+	}
+	if w := e.call(c, "PUT", "/api/app-categories/"+ops, `{"name":"Operations","span":"fill"}`); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if w := e.call(c, "PUT", "/api/app-categories/"+ops, `{"name":"x","span":"wide"}`); w.Code != 400 {
+		t.Errorf("invalid span on rename: %d", w.Code)
+	}
+	if w := e.call(c, "PUT", "/api/app-categories/nope", `{"name":"x","span":"full"}`); w.Code != 404 {
+		t.Errorf("missing: %d", w.Code)
+	}
+	if w := e.call(c, "PUT", "/api/app-categories/order", `{"ids":["`+ops+`","`+dev+`"]}`); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if got := e.srv.store.Get().AppCategories; got[0].ID != ops || got[0].Name != "Operations" || got[0].Span != "fill" || got[1].ID != dev {
+		t.Fatalf("rename/reorder: %+v", got)
+	}
+
+	w := e.call(c, "POST", "/api/apps", `{"name":"Gitea","url":"https://g.io","public":true,"categoryId":"`+dev+`"}`)
+	if w.Code != 201 {
+		t.Fatal(w.Body)
+	}
+	gitea := decodeBody[store.App](t, w).ID
+	if e.srv.store.Get().Apps[0].CategoryID != dev {
+		t.Fatal("categoryId not persisted")
+	}
+	for _, m := range []string{"POST /api/apps", "PUT /api/apps/" + gitea} {
+		meth, path, _ := strings.Cut(m, " ")
+		if w := e.call(c, meth, path, `{"name":"x","url":"https://x.io","categoryId":"nope"}`); w.Code != 400 {
+			t.Errorf("%s with unknown categoryId: %d", m, w.Code)
+		}
+	}
+
+	// Deleting a category keeps its apps, now uncategorised.
+	if w := e.call(c, "DELETE", "/api/app-categories/"+dev, ""); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if d := e.srv.store.Get(); len(d.AppCategories) != 1 || len(d.Apps) != 1 || d.Apps[0].CategoryID != "" {
+		t.Fatalf("delete: %+v", d)
+	}
+	if w := e.call(c, "DELETE", "/api/app-categories/"+dev, ""); w.Code != 404 {
+		t.Errorf("delete twice: %d", w.Code)
+	}
+}
+
+func TestMoveAppBetweenCategories(t *testing.T) {
+	e := newEnv(t, "pw")
+	c := e.login()
+	cat := func(n string) string {
+		return decodeBody[store.AppCategory](t, e.call(c, "POST", "/api/app-categories", `{"name":"`+n+`"}`)).ID
+	}
+	app := func(n, cid string) string {
+		return decodeBody[store.App](t, e.call(c, "POST", "/api/apps", `{"name":"`+n+`","url":"https://`+n+`.io","categoryId":"`+cid+`"}`)).ID
+	}
+	one, two := cat("one"), cat("two")
+	x, y, z := app("x", one), app("y", one), app("z", "")
+	body := func(g string) string { return `{"groups":` + g + `}` }
+	// x moves to "two" ahead of nothing, z joins "one" before y; the plain id list form keeps working.
+	if w := e.call(c, "PUT", "/api/apps/order", body(`{"`+two+`":["`+x+`"],"`+one+`":["`+z+`","`+y+`"],"":[]}`)); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	got := map[string][]string{}
+	for _, a := range e.srv.store.Get().Apps {
+		got[a.CategoryID] = append(got[a.CategoryID], a.ID)
+	}
+	if strings.Join(got[one], ",") != z+","+y || strings.Join(got[two], ",") != x || len(got[""]) != 0 {
+		t.Fatalf("after move: %v", got)
+	}
+	// Back to uncategorised through the "" group.
+	if w := e.call(c, "PUT", "/api/apps/order", body(`{"":["`+y+`"]}`)); w.Code != 200 || e.srv.store.Get().Apps[0].CategoryID != "" {
+		t.Fatalf("to no category: %d %+v", w.Code, e.srv.store.Get().Apps)
+	}
+	if w := e.call(c, "PUT", "/api/apps/order", body(`{"nope":["`+x+`"]}`)); w.Code != 400 {
+		t.Errorf("unknown group: %d", w.Code)
+	}
+	if w := e.call(c, "PUT", "/api/apps/order", `{"ids":["`+x+`"]}`); w.Code != 200 || e.srv.store.Get().Apps[0].ID != x {
+		t.Errorf("plain order: %d", w.Code)
+	}
+}
+
+func TestAppCategoriesRendered(t *testing.T) {
+	e := newEnv(t, "pw")
+	c := e.login()
+	id := func(w *httptest.ResponseRecorder) string { return decodeBody[struct{ ID string }](t, w).ID }
+	dev := id(e.call(c, "POST", "/api/app-categories", `{"name":"Dev","span":"half"}`))
+	e.call(c, "POST", "/api/app-categories", `{"name":"Secret","span":"third"}`)
+	e.call(c, "POST", "/api/app-categories", `{"name":"Gap","span":"fill"}`)
+	e.call(c, "POST", "/api/apps", `{"name":"Gitea","url":"https://g.io","public":true,"categoryId":"`+dev+`"}`)
+	e.call(c, "POST", "/api/apps", `{"name":"Plain","url":"https://p.io","public":true}`)
+	e.call(c, "POST", "/api/apps", `{"name":"Hidden","url":"https://h.io","public":false,"categoryId":"`+dev+`"}`)
+	priv := id(e.call(c, "POST", "/api/app-categories", `{"name":"Private only"}`))
+	e.call(c, "POST", "/api/apps", `{"name":"Mine","url":"https://m.io","public":false,"categoryId":"`+priv+`"}`)
+
+	guest := e.do("GET", "/", "", nil).Body.String()
+	for _, want := range []string{"<h3>Dev</h3>", `<div class="grp span-half" data-kind="appcat" data-id="` + dev + `">`, "Gitea", "Plain"} {
+		if !strings.Contains(guest, want) {
+			t.Errorf("guest page lacks %q", want)
+		}
+	}
+	for _, no := range []string{"Secret", "Gap", "Private only", "Mine", "span-third", "span-fill"} {
+		if strings.Contains(guest, no) {
+			t.Errorf("guest page leaks %q", no)
+		}
+	}
+	if n := strings.Count(guest, `<div class="grp `); n != 2 {
+		t.Errorf("guest groups: %d, want the uncategorised one plus Dev", n)
+	}
+	if d := decodeBody[store.Data](t, e.do("GET", "/api/data", "", nil)); len(d.AppCategories) != 1 || d.AppCategories[0].Name != "Dev" {
+		t.Errorf("guest /api/data categories: %+v", d.AppCategories)
+	}
+
+	auth := e.call(c, "GET", "/", "").Body.String()
+	for _, want := range []string{"<h3>Secret</h3>", "<h3>Gap</h3>", "<h3>Private only</h3>", "span-third", "span-fill", "Mine"} {
+		if !strings.Contains(auth, want) {
+			t.Errorf("authenticated page lacks %q", want)
+		}
+	}
+	if strings.Index(auth, "Plain") > strings.Index(auth, "<h3>Dev</h3>") {
+		t.Error("uncategorised apps must come first")
+	}
+	if i := strings.Index(auth, "<h3>Dev</h3>"); i > strings.Index(auth, "<h3>Secret</h3>") || strings.Index(auth, "<h3>Secret</h3>") > strings.Index(auth, "<h3>Gap</h3>") {
+		t.Error("categories out of stored order")
+	}
+
+	// Without categories the page is the single grid it always was.
+	e2 := newEnv(t, "pw")
+	e2.call(e2.login(), "POST", "/api/apps", `{"name":"Solo","url":"https://s.io","public":true}`)
+	if page := e2.do("GET", "/", "", nil).Body.String(); strings.Count(page, `<div class="grp span-full">`) != 1 || strings.Contains(page, "<h3>") {
+		t.Errorf("no-category page:\n%s", page)
+	}
+}
+
 func TestMoveBookmarkBetweenCategories(t *testing.T) {
 	e := newEnv(t, "pw")
 	c := e.login()
@@ -419,7 +568,7 @@ func TestQuerySettingsFollowRenameAndDelete(t *testing.T) {
 	if w := e.call(c, "DELETE", "/api/queries/h", ""); w.Code != 200 {
 		t.Fatal(w.Body)
 	}
-	if s := e.srv.store.Get().Settings; s.DefaultSearch != "l" || s.SecondarySearch != "d" {
+	if s := e.srv.store.Get().Settings; s.DefaultSearch != "l" || s.SecondarySearch != "q" {
 		t.Fatalf("delete: %+v", s)
 	}
 }
@@ -434,5 +583,22 @@ func TestThemeBuiltinNameRejected(t *testing.T) {
 	e.call(c, "POST", "/api/themes", `{"name":"mine","background":"#000","primary":"#111","accent":"#222"}`)
 	if w := e.call(c, "PUT", "/api/themes/mine", body); w.Code != 400 {
 		t.Fatalf("put: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestPutAppKeepsCategoryWhenOmitted(t *testing.T) {
+	e := newEnv(t, "pw")
+	c := e.login()
+	cat := decodeBody[store.AppCategory](t, e.call(c, "POST", "/api/app-categories", `{"name":"Dev"}`)).ID
+	app := decodeBody[store.App](t, e.call(c, "POST", "/api/apps", `{"name":"A","url":"https://a.io","categoryId":"`+cat+`"}`)).ID
+	if w := e.call(c, "PUT", "/api/apps/"+app, `{"name":"A2","url":"https://a.io"}`); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if got := e.srv.store.Get().Apps[0]; got.Name != "A2" || got.CategoryID != cat {
+		t.Fatalf("omitted categoryId must keep the stored one: %+v", got)
+	}
+	e.call(c, "PUT", "/api/apps/"+app, `{"name":"A2","url":"https://a.io","categoryId":""}`)
+	if got := e.srv.store.Get().Apps[0]; got.CategoryID != "" {
+		t.Fatalf("explicit empty categoryId must clear it: %+v", got)
 	}
 }

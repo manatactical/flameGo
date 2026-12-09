@@ -11,11 +11,14 @@ const GRIP = 'M8 4h3v3H8zM13 4h3v3h-3zM8 10.5h3v3H8zM13 10.5h3v3h-3zM8 17h3v3H8z
 const PEN = 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 000-1.41l-2.34-2.34a1 1 0 00-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z'
 const DOTS = 'M6 10.5a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm6 0a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm6 0a1.5 1.5 0 100 3 1.5 1.5 0 000-3z'
 const PLUS = 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z'
-const SEL = { app: '[data-kind=app][data-id]', category: '[data-kind=category]', bookmark: '[data-kind=bookmark]', section: 'main > [data-section]' }
+const CHEV = 'M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z'
+const WIDTHS = ['full', 'half', 'third', 'fill']
+const cap = s => s[0].toUpperCase() + s.slice(1)
+const SEL = { app: '[data-kind=app][data-id]', appcat: '.grp[data-kind=appcat]', category: '[data-kind=category]', bookmark: '[data-kind=bookmark]', section: 'main > [data-section]' }
 const KIND = { header: 'Header', search: 'Search', apps: 'Apps', bookmarks: 'Bookmarks' }
 const DEF = { apps: 'Applications', bookmarks: 'Bookmarks' } // default section titles, as index.html renders them
 
-let D, A, C, B // last /api/data and id indexes
+let D, A, AC, C, B // last /api/data and id indexes
 let on = false, drag, pend, suppress = 0, trig = '', q = Promise.resolve()
 
 const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: fab.dataset.css || '/static/edit.css' })
@@ -35,6 +38,7 @@ const api = async (method, url, body) => {
 async function load() {
   D = await api('GET', '/api/data')
   A = new Map(D.apps.map(a => [a.id, a]))
+  AC = new Map(D.appCategories.map(c => [c.id, c]))
   C = new Map(D.categories.map(c => [c.id, c]))
   B = new Map(D.categories.flatMap(c => c.bookmarks.map(b => [b.id, [b, c.id]])))
 }
@@ -102,11 +106,32 @@ function menu(a, items, label) {
   a.setAttribute('aria-expanded', true)
   document.body.append(w)
   draw(items)
-  if (!matchMedia('(max-width: 599px)').matches) {
-    const r = a.getBoundingClientRect(), bw = m.offsetWidth, bh = m.offsetHeight
-    m.style.left = Math.max(8, Math.min(r.right - bw, innerWidth - bw - 8)) + 'px'
-    m.style.top = (r.bottom + bh + 8 > innerHeight ? Math.max(8, r.top - bh - 4) : r.bottom + 4) + 'px'
+  near(a, m)
+}
+
+// Puts a popover under its button (above when there is no room); phones get a bottom sheet from CSS instead.
+function near(a, m) {
+  if (matchMedia('(max-width: 599px)').matches) return
+  const r = a.getBoundingClientRect(), bw = m.offsetWidth, bh = m.offsetHeight
+  m.style.left = Math.max(8, Math.min(r.right - bw, innerWidth - bw - 8)) + 'px'
+  m.style.top = (r.bottom + bh + 8 > innerHeight ? Math.max(8, r.top - bh - 4) : r.bottom + 4) + 'px'
+}
+
+// A popover with its own controls (unlike menu() it stays open while they are used). Closes on outside click or Escape; Tab wraps inside.
+function pop(a, label, body, wire) {
+  const w = h(`<div class=mnw><div class="mn pp glass" role=dialog aria-label="${esc(label)}">${body}</div></div>`), m = w.firstChild
+  const close = () => { w.remove(); a.setAttribute('aria-expanded', false); a.focus({ preventScroll: true }) }
+  w.onclick = e => { if (e.target === w) close() }
+  w.onkeydown = e => {
+    const f = $$('button', m), n = f.length, i = f.indexOf(document.activeElement)
+    if (e.key === 'Escape') close()
+    else if (e.key === 'Tab' && (e.shiftKey ? i <= 0 : i === n - 1)) { e.preventDefault(); f[e.shiftKey ? n - 1 : 0].focus() }
   }
+  a.setAttribute('aria-expanded', true)
+  document.body.append(w)
+  wire(m)
+  near(a, m)
+  $('button', m).focus()
 }
 
 // ---------- forms
@@ -225,6 +250,17 @@ const del = {
       await refresh()
     })
   },
+  async appcat(o) {
+    const ids = D.appCategories.map(x => x.id), mine = D.apps.filter(a => a.categoryId === o.id).map(a => a.id)
+    await api('DELETE', '/api/app-categories/' + o.id)
+    await refresh()
+    toast(`Deleted “${o.name}”; its apps are now uncategorised`, async () => {
+      const r = await api('POST', '/api/app-categories', strip(o))
+      if (mine.length) await api('PUT', '/api/apps/order', { groups: { [r.id]: mine } })
+      await reorder('/api/app-categories/order', swapId(ids, o.id, r.id))
+      await refresh()
+    })
+  },
   async bookmark(o, cid) {
     const ids = C.get(cid).bookmarks.map(x => x.id)
     await api('DELETE', '/api/bookmarks/' + o.id)
@@ -237,14 +273,16 @@ const del = {
   },
 }
 
-function appForm(a) {
-  const n = !a, o = a || { name: '', url: '', description: '', icon: '', public: true, hidden: false }
+function appForm(a, cid = '') {
+  const n = !a, o = a || { name: '', url: '', description: '', categoryId: cid, icon: '', public: true, hidden: false }
+  const opts = ['<option value="">No category</option>', ...D.appCategories.map(c => `<option value="${c.id}"${c.id === o.categoryId ? ' selected' : ''}>${esc(c.name)}</option>`)].join('')
   wireIcon(dialog({
     title: n ? 'Add app' : 'Edit app', name: o.name,
     body: gr(inp('Name', 'name', o.name, 'required maxlength=100') + inp('URL', 'url', o.url, 'type=url required inputmode=url autocapitalize=off placeholder=https://') +
-      inp('Description', 'description', o.description, 'maxlength=500')) + gr(iconField(o.icon)) + pub(o),
+      inp('Description', 'description', o.description, 'maxlength=500') +
+      (D.appCategories.length ? `<label class=fl><span>Category</span><select name=categoryId>${opts}</select></label>` : '')) + gr(iconField(o.icon)) + pub(o),
     save: async f => {
-      const v = { name: text(f, 'name'), url: text(f, 'url'), description: text(f, 'description'), icon: text(f, 'icon'), public: f.has('public'), hidden: f.has('hidden') }
+      const v = { name: text(f, 'name'), url: text(f, 'url'), description: text(f, 'description'), categoryId: f.get('categoryId') || '', icon: text(f, 'icon'), public: f.has('public'), hidden: f.has('hidden') }
       await (n ? api('POST', '/api/apps', v) : api('PUT', '/api/apps/' + o.id, v))
       await refresh()
     },
@@ -263,6 +301,21 @@ function catForm(c) {
       await refresh()
     },
     remove: n ? null : () => del.category(o),
+  })
+}
+
+function acForm(c) {
+  const n = !c, o = c || { name: '', span: 'full' }
+  dialog({
+    title: n ? 'Add category' : 'Edit category', name: o.name,
+    body: gr(inp('Name', 'name', o.name, 'required maxlength=100') +
+      `<label class=fl><span>Width</span><select name=span>${WIDTHS.map(v => `<option value=${v}${v === o.span ? ' selected' : ''}>${cap(v)}</option>`).join('')}</select></label>`),
+    save: async f => {
+      const v = { name: text(f, 'name'), span: f.get('span') }
+      await (n ? api('POST', '/api/app-categories', v) : api('PUT', '/api/app-categories/' + o.id, v))
+      await refresh()
+    },
+    remove: n ? null : () => del.appcat(o),
   })
 }
 
@@ -303,6 +356,7 @@ function editCard(card) {
   const id = card.dataset.id, k = card.dataset.kind
   trig = `${k}:${id}:o`
   if (k === 'app') appForm(A.get(id))
+  else if (k === 'appcat') acForm(AC.get(id))
   else if (k === 'category') catForm(C.get(id))
   else bmForm(...B.get(id))
 }
@@ -311,15 +365,27 @@ function editCard(card) {
 const grip = (fk, label) => `<button type=button class=eh data-fk="${fk}" aria-label="Move ${esc(label)}" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight" title="Drag to move, or press Alt and an arrow key">${ic(GRIP)}</button>`
 const add = (act, label, x = '') => `<button type=button data-act=${act} ${x}>${ic(PLUS)}<span>${label}</span></button>`
 
+const hasCols = l => l.kind === 'apps' || l.kind === 'bookmarks'
+const secBtn = l => `<span class=wl>${cap(l.span)}${hasCols(l) ? ' · ' : ''}</span>${hasCols(l) ? `<span>${l.columns || 4} columns</span>` : ''}${ic(CHEV)}`
+// A capsule that shows the current value and opens a popover; "w-only" ones have no column count, so they are useless below 900px, where widths do not apply.
+const pbtn = (label, act, fk, aria, x = '') => `<button type=button class="pbtn${x}" data-act=${act} data-fk="${fk}" aria-haspopup=dialog aria-expanded=false aria-label="${esc(aria)}">${label}</button>`
+const seg = (cur, label) => `<div class=seg role=group aria-label="${esc(label)}">${WIDTHS.map(v => `<button type=button data-v=${v} aria-pressed=${cur === v}>${cap(v)}</button>`).join('')}</div>`
+
 function decorate() {
   $$('.ex').forEach(e => e.remove())
   $$('main > [data-section]').forEach(s => {
     const l = D.layout.find(x => x.id === s.dataset.section)
     if (!l) return
-    const nm = KIND[l.kind], cols = $('.grid', s) && l.kind !== 'header'
+    const nm = KIND[l.kind]
     s.prepend(h(`<div class="ex sbar">${grip('sec:' + l.id, 'section ' + nm)}${DEF[l.kind] ? `<label class=stl>${ic(PEN)}<span class=sr>Title of ${nm}</span><input data-title value="${esc(l.title)}" placeholder="${DEF[l.kind]}" maxlength=40></label>` : `<b>${nm}</b>`}
-<div class=seg role=group aria-label="Width of ${nm}">${['full', 'half', 'third', 'fill'].map(v => `<button type=button data-span=${v} aria-pressed=${l.span === v}>${v[0].toUpperCase() + v.slice(1)}</button>`).join('')}</div>
-${cols ? `<div class=stp role=group aria-label="Columns of ${nm}"><button type=button data-col=-1 aria-label="Fewer columns">−</button><output>${l.columns || 4}</output><button type=button data-col=1 aria-label="More columns">+</button></div>` : ''}</div>`))
+${pbtn(secBtn(l), 'sw', 'sw:' + l.id, 'Layout of ' + nm, hasCols(l) ? '' : ' w-only')}</div>`))
+  })
+  $$('.apps .grp').forEach(g => {
+    const c = AC.get(g.dataset.id), n = esc(c?.name)
+    if (c) g.prepend(h(`<div class="ex gh">${grip('appcat:' + c.id + ':m', c.name)}<button type=button class=gn data-act=acname data-fk=appcat:${c.id}:n title=Rename>${n}</button>
+${pbtn(`<span>${cap(c.span)}</span>${ic(CHEV)}`, 'gw', 'gw:' + c.id, 'Width of ' + c.name, ' gw')}<button type=button class=ib data-act=app data-cat=${c.id} data-fk=add:app:${c.id} aria-label="Add app to ${n}" title="Add app">${ic(PLUS)}</button>
+<button type=button class=em data-fk=appcat:${c.id}:o aria-haspopup=menu aria-expanded=false aria-label="Actions for ${n}" title=Actions>${ic(DOTS)}</button></div>`))
+    else if (D.appCategories.length) g.prepend(h('<h3 class=ex>Ungrouped</h3>'))
   })
   $$('[data-kind][data-id]').forEach(c => {
     const k = c.dataset.kind, id = c.dataset.id, o = k === 'bookmark' ? B.get(id)?.[0] : (k === 'app' ? A : C).get(id)
@@ -332,8 +398,50 @@ ${cols ? `<div class=stp role=group aria-label="Columns of ${nm}"><button type=b
     c.open = true
     $('ul', c).insertAdjacentHTML('beforeend', `<li class="ex add">${add('bm', 'Add bookmark', `data-cat=${c.dataset.id} data-fk=add:bm:${c.dataset.id}`)}</li>`)
   })
+  $('.apps')?.append(h(`<div class="ex card add">${add('acat', 'Add category', 'data-fk=add:acat')}</div>`))
   $('.bms .grid')?.insertAdjacentHTML('beforeend', `<div class="ex card add">${add('cat', 'Add category', 'data-fk=add:cat')}</div>`)
   $('[data-t=sort]', tb).hidden = !$('.apps')
+}
+
+// Width and column count of a section, in one popover.
+function secPop(b) {
+  const sec = b.closest('[data-section]'), l = D.layout.find(x => x.id === sec.dataset.section), nm = KIND[l.kind]
+  pop(b, 'Layout of ' + nm, `<div class=pr><span>Width</span>${seg(l.span, 'Width of ' + nm)}</div>` +
+    (hasCols(l) ? `<div class=pr><span>Columns</span><div class=stp role=group aria-label="Columns of ${nm}"><button type=button data-col=-1 aria-label="Fewer columns">−</button><output>${l.columns || 4}</output><button type=button data-col=1 aria-label="More columns">+</button></div></div>` : ''), m => {
+    m.onclick = e => {
+      const x = e.target.closest('button'), d = x?.dataset
+      if (!d) return
+      if (d.v) {
+        l.span = d.v
+        sec.className = sec.className.replace(/span-\w+/, 'span-' + d.v)
+        $$('[data-v]', m).forEach(y => y.setAttribute('aria-pressed', y === x))
+      } else {
+        l.columns = Math.min(8, Math.max(2, (l.columns || 4) + +d.col))
+        $$('.grid', sec).forEach(g => g.style.setProperty('--cols', l.columns))
+        $('output', m).textContent = l.columns
+      }
+      b.innerHTML = secBtn(l)
+      near(b, m) // the button moves when the width changes
+      saveLayout()
+    }
+  })
+}
+
+// An app category's width lives on the category itself.
+function groupPop(b) {
+  const g = b.closest('.grp'), c = AC.get(g.dataset.id)
+  pop(b, 'Width of ' + c.name, seg(c.span, 'Width of ' + c.name), m => {
+    m.onclick = e => {
+      const x = e.target.closest('[data-v]')
+      if (!x) return
+      c.span = x.dataset.v
+      g.className = g.className.replace(/span-\w+/, 'span-' + c.span)
+      $$('[data-v]', m).forEach(y => y.setAttribute('aria-pressed', y === x))
+      $('span', b).textContent = cap(c.span)
+      near(b, m)
+      lq = lq.then(() => api('PUT', '/api/app-categories/' + c.id, { name: c.name, span: c.span })).catch(e => { fail(e); return refresh() })
+    }
+  })
 }
 
 let lq = Promise.resolve()
@@ -351,12 +459,12 @@ async function vis(card) {
 }
 
 function cardMenu(b) {
-  const card = b.closest('[data-kind]'), k = card.dataset.kind, id = card.dataset.id, [bm, cid] = k === 'bookmark' ? B.get(id) : [], o = bm || (k === 'app' ? A : C).get(id)
-  menu(b, [{ t: 'Edit', f: () => editCard(card) },
-    ...k === 'bookmark' ? [] : [{ t: o.hidden ? 'Show' : 'Hide', f: () => vis(card) }],
+  const card = b.closest('[data-kind]'), k = card.dataset.kind, id = card.dataset.id, [bm, cid] = k === 'bookmark' ? B.get(id) : [], o = bm || { app: A, appcat: AC, category: C }[k].get(id)
+  menu(b, [{ t: k === 'appcat' ? 'Rename' : 'Edit', f: () => editCard(card) },
+    ...k === 'bookmark' || k === 'appcat' ? [] : [{ t: o.hidden ? 'Show' : 'Hide', f: () => vis(card) }],
     { t: 'Move earlier', f: () => step(card, -1, k === 'bookmark') },
     { t: 'Move later', f: () => step(card, 1, k === 'bookmark') },
-    { t: 'Delete', danger: 1, ask: `Delete “${o.name}”?`, f: () => del[k](o, cid).catch(fail) }], 'Actions for ' + o.name)
+    { t: 'Delete', danger: 1, ask: `Delete “${o.name}”?${k === 'appcat' ? ' Its apps become uncategorised.' : ''}`, f: () => del[k](o, cid).catch(fail) }], 'Actions for ' + o.name)
 }
 
 document.addEventListener('click', e => {
@@ -366,22 +474,15 @@ document.addEventListener('click', e => {
   if (b) {
     e.preventDefault()
     trig = b.dataset.fk || ''
-    const d = b.dataset, sec = b.closest('[data-section]'), l = sec && D.layout.find(x => x.id === sec.dataset.section)
+    const d = b.dataset
     if (b.classList.contains('em')) cardMenu(b)
-    else if (d.act === 'app') appForm()
+    else if (d.act === 'app') appForm(null, d.cat)
+    else if (d.act === 'acat') acForm()
+    else if (d.act === 'acname') acForm(AC.get(b.closest('[data-id]').dataset.id))
+    else if (d.act === 'gw') groupPop(b)
+    else if (d.act === 'sw') secPop(b)
     else if (d.act === 'cat') catForm()
     else if (d.act === 'bm') bmForm(null, d.cat)
-    else if (d.span) {
-      l.span = d.span
-      sec.className = sec.className.replace(/span-\w+/, 'span-' + d.span)
-      $$('[data-span]', sec).forEach(x => x.setAttribute('aria-pressed', x === b))
-      saveLayout()
-    } else if (d.col) {
-      l.columns = Math.min(8, Math.max(2, (l.columns || 4) + +d.col))
-      $('.grid', sec).style.setProperty('--cols', l.columns)
-      $('output', sec).textContent = l.columns
-      saveLayout()
-    }
     return
   }
   const card = e.target.closest('[data-id]')
@@ -419,7 +520,7 @@ tb.onclick = e => {
   if (!t) return
   trig = b.dataset.fk || ''
   if (t === 'done') setEdit(false)
-  else if (t === 'add') menu(b, [{ t: 'App', f: () => appForm() }, { t: 'Category', f: () => catForm() }], 'Add')
+  else if (t === 'add') menu(b, [{ t: 'App', f: () => appForm() }, { t: 'App category', f: () => acForm() }, { t: 'Bookmark category', f: () => catForm() }], 'Add')
   else if (t === 'more') menu(b, MORE.filter(([k]) => k !== 'sort' || $('.apps')).map(([k, l]) => ({ t: l, f: act[k] })), 'More actions')
   else act[t]()
 }
@@ -436,7 +537,10 @@ async function setEdit(v) {
 // ---------- drag and drop (Pointer Events)
 const ids = (box, sel) => box ? $$(`:scope > ${sel}`, box).map(e => e.dataset.id) : []
 const state = () => ({
-  apps: ids($('.apps ul.grid'), SEL.app), cats: ids($('.bms .grid'), SEL.category),
+  // app category id -> its apps (covers moves between and inside groups); sorted keys so reordering categories is not mistaken for an app change
+  apps: Object.fromEntries($$('.apps .grp').map(g => [g.dataset.id || '', ids($('ul.grid', g), SEL.app)]).sort(([a], [b]) => a < b ? -1 : 1)),
+  acats: ids($('.apps .groups'), SEL.appcat),
+  cats: ids($('.bms .grid'), SEL.category),
   bms: Object.fromEntries($$('details.cat').map(c => [c.dataset.id, ids($('ul', c), SEL.bookmark)])),
   sec: $$(SEL.section).map(s => s.dataset.section),
 })
@@ -444,13 +548,14 @@ const lay = sec => { const by = Object.fromEntries(D.layout.map(l => [l.id, l]))
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 
 async function put(from, to) {
-  if (!same(from.apps, to.apps)) await reorder('/api/apps/order', to.apps)
+  if (!same(from.apps, to.apps)) await api('PUT', '/api/apps/order', { groups: to.apps })
+  if (!same(from.acats, to.acats)) await reorder('/api/app-categories/order', to.acats)
   if (!same(from.cats, to.cats)) await reorder('/api/categories/order', to.cats)
   for (const [id, l] of Object.entries(to.bms)) if (!same(from.bms[id], l)) await reorder(`/api/categories/${id}/bookmarks/order`, l)
   if (!same(from.sec, to.sec)) await api('PUT', '/api/layout', lay(to.sec))
 }
 
-const nameOf = el => el.dataset.kind === 'app' ? A.get(el.dataset.id)?.name : el.dataset.kind === 'category' ? C.get(el.dataset.id)?.name :
+const nameOf = el => el.dataset.kind === 'app' ? A.get(el.dataset.id)?.name : el.dataset.kind === 'appcat' ? AC.get(el.dataset.id)?.name : el.dataset.kind === 'category' ? C.get(el.dataset.id)?.name :
   el.dataset.kind === 'bookmark' ? B.get(el.dataset.id)?.[0].name : KIND[D.layout.find(l => l.id === el.dataset.section)?.kind]
 
 function commit(el, before) {
@@ -515,6 +620,7 @@ function place({ el, x, y }) {
   const k = el.dataset.kind || 'section', sel = SEL[k]
   let box = el.parentElement, cat
   if (k === 'bookmark' && (cat = document.elementFromPoint(x, y)?.closest('details.cat'))) box = $('ul', cat)
+  else if (k === 'app' && (cat = document.elementFromPoint(x, y)?.closest('.apps .grp'))) box = $('ul.grid', cat)
   const items = $$(`:scope > ${sel.replace('main > ', '')}`, box).filter(i => i !== el)
   const over = items.find(i => inside(i.getBoundingClientRect(), x, y))
   if (over) {
@@ -541,7 +647,7 @@ function drop(cancel) {
 
 addEventListener('pointerdown', e => {
   if (!on || drag || e.button) return
-  const t = e.target, hd = t.closest('.eh'), card = t.closest('[data-kind][data-id]')
+  const t = e.target, hd = t.closest('.eh'), card = t.closest('[data-kind][data-id]:not([data-kind=appcat])')
   if (hd) {
     const el = hd.closest('[data-kind],[data-section]')
     pend = { el, x: e.clientX, y: e.clientY, handle: 1 }

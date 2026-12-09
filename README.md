@@ -4,9 +4,9 @@ Self-hosted startpage for your server. FlameGo is a Go rewrite of [Flame](https:
 
 ## Features
 
-- Apps and bookmark categories, edited in the browser: add, edit, hide, reorder by drag and drop (mouse, touch and keyboard)
+- Apps and bookmark categories, edited in the browser: add, edit, hide, reorder by drag and drop (mouse, touch and keyboard); apps can be sorted into named categories (add, rename, reorder, drag apps between them), each category full, half, third or fill width
 - Public and private items: visitors who are not logged in see only the public ones
-- Search bar with local filtering, 12 web search providers via prefixes, and your own providers
+- Search bar with local filtering, 13 web search providers via prefixes, and your own providers
 - Password login (cookie session) that protects every change, with a per-client limit on failed attempts
 - 16 built-in themes, a custom theme builder and custom CSS
 - Docker and Kubernetes discovery: apps are added from container labels and ingress annotations
@@ -224,6 +224,7 @@ Type anything to filter your apps and bookmarks; Enter opens the top match. With
 | `/yt` | YouTube | `/td` | Tidal |
 | `/w` | Wikipedia | `/dz` | Deezer |
 | `/im` | IMDb | `/ds` | Disroot |
+| `/q` | Qwant | | |
 
 Add your own providers in Settings: a name, a prefix (up to 16 letters, digits or `_ / ! . -`) and a URL template. The query is appended to the URL, or put where `%s` is. Renaming or deleting a provider updates the default and secondary search settings that use it.
 

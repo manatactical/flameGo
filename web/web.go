@@ -154,6 +154,11 @@ func (s *Server) routes() {
 	prot("PUT /api/apps/{id}", s.putApp)
 	prot("DELETE /api/apps/{id}", s.deleteApp)
 
+	prot("POST /api/app-categories", s.createAppCategory)
+	prot("PUT /api/app-categories/order", s.orderAppCategories)
+	prot("PUT /api/app-categories/{id}", s.putAppCategory)
+	prot("DELETE /api/app-categories/{id}", s.deleteAppCategory)
+
 	prot("POST /api/categories", s.createCategory)
 	prot("PUT /api/categories/order", s.orderCategories)
 	prot("PUT /api/categories/{id}", s.putCategory)

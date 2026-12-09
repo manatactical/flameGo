@@ -13,13 +13,14 @@ import (
 )
 
 type Data struct {
-	Version    int        `json:"version"`
-	Settings   Settings   `json:"settings"`
-	Layout     []Section  `json:"layout"`
-	Apps       []App      `json:"apps"`
-	Categories []Category `json:"categories"`
-	Queries    []Query    `json:"queries"`
-	Themes     []Theme    `json:"themes"` // custom themes only; the 16 built-ins are embedded in web
+	Version       int           `json:"version"`
+	Settings      Settings      `json:"settings"`
+	Layout        []Section     `json:"layout"`
+	Apps          []App         `json:"apps"`
+	AppCategories []AppCategory `json:"appCategories"` // display order of the groups on the home page
+	Categories    []Category    `json:"categories"`    // bookmark categories
+	Queries       []Query       `json:"queries"`
+	Themes        []Theme       `json:"themes"` // custom themes only; the 16 built-ins are embedded in web
 }
 
 type App struct {
@@ -28,8 +29,16 @@ type App struct {
 	URL         string `json:"url"`
 	Icon        string `json:"icon"`
 	Description string `json:"description"`
+	CategoryID  string `json:"categoryId"` // an AppCategory id; empty means no category
 	Hidden      bool   `json:"hidden"`
 	Public      bool   `json:"public"`
+}
+
+// AppCategory is a titled group of apps on the home page. Span: full|half|third|fill.
+type AppCategory struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Span string `json:"span"`
 }
 
 type Category struct {
@@ -110,7 +119,7 @@ func defaults() Data {
 			Days:            "Sunday;Monday;Tuesday;Wednesday;Thursday;Friday;Saturday",
 			Months:          "January;February;March;April;May;June;July;August;September;October;November;December",
 			DefaultSearch:   "l",
-			SecondarySearch: "d",
+			SecondarySearch: "q",
 			DockerHost:      "localhost",
 		},
 		Layout: []Section{
@@ -119,7 +128,7 @@ func defaults() Data {
 			{ID: "apps", Kind: "apps", Span: "full", Columns: 5},
 			{ID: "bookmarks", Kind: "bookmarks", Span: "full", Columns: 4},
 		},
-		Apps: []App{}, Categories: []Category{}, Queries: []Query{}, Themes: []Theme{},
+		Apps: []App{}, AppCategories: []AppCategory{}, Categories: []Category{}, Queries: []Query{}, Themes: []Theme{},
 	}
 }
 
@@ -157,6 +166,7 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	normalize(&d)
+	dropDanglingCategories(&d)
 	s.data = d
 	return s, save(s.path, &s.data)
 }
@@ -179,6 +189,9 @@ func normalize(d *Data) {
 	if d.Apps == nil {
 		d.Apps = []App{}
 	}
+	if d.AppCategories == nil {
+		d.AppCategories = []AppCategory{}
+	}
 	if d.Categories == nil {
 		d.Categories = []Category{}
 	}
@@ -188,6 +201,11 @@ func normalize(d *Data) {
 	if d.Themes == nil {
 		d.Themes = []Theme{}
 	}
+	for i := range d.AppCategories {
+		if d.AppCategories[i].Span == "" {
+			d.AppCategories[i].Span = "full"
+		}
+	}
 	for i := range d.Categories {
 		if d.Categories[i].Bookmarks == nil {
 			d.Categories[i].Bookmarks = []Bookmark{}
@@ -195,9 +213,23 @@ func normalize(d *Data) {
 	}
 }
 
+// A hand-edited file may point an app at a category that is gone; Validate would then reject every later write.
+func dropDanglingCategories(d *Data) {
+	ids := map[string]bool{}
+	for _, c := range d.AppCategories {
+		ids[c.ID] = true
+	}
+	for i := range d.Apps {
+		if !ids[d.Apps[i].CategoryID] {
+			d.Apps[i].CategoryID = ""
+		}
+	}
+}
+
 func (d Data) clone() Data {
 	d.Layout = append([]Section{}, d.Layout...)
 	d.Apps = append([]App{}, d.Apps...)
+	d.AppCategories = append([]AppCategory{}, d.AppCategories...)
 	d.Queries = append([]Query{}, d.Queries...)
 	d.Themes = append([]Theme{}, d.Themes...)
 	cats := make([]Category, len(d.Categories))

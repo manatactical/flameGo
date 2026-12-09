@@ -2,10 +2,12 @@ package web
 
 import (
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/pawelmalak/flame/store"
 )
@@ -47,11 +49,12 @@ func reorder[T any](items []T, key func(T) string, ids []string) []T {
 	return append(out, rest...)
 }
 
-func appID(a store.App) string       { return a.ID }
-func catID(c store.Category) string  { return c.ID }
-func qPrefix(q store.Query) string   { return q.Prefix }
-func themeName(t store.Theme) string { return t.Name }
-func bmID(b store.Bookmark) string   { return b.ID }
+func appID(a store.App) string        { return a.ID }
+func acID(c store.AppCategory) string { return c.ID }
+func catID(c store.Category) string   { return c.ID }
+func qPrefix(q store.Query) string    { return q.Prefix }
+func themeName(t store.Theme) string  { return t.Name }
+func bmID(b store.Bookmark) string    { return b.ID }
 
 type idList struct {
 	IDs []string `json:"ids"`
@@ -71,10 +74,17 @@ func (s *Server) dataFor(r *http.Request) store.Data {
 	if s.auth.authenticated(r) {
 		return d
 	}
-	apps := []store.App{}
+	apps, used := []store.App{}, map[string]bool{}
 	for _, a := range d.Apps {
 		if a.Public && !a.Hidden {
 			apps = append(apps, a)
+			used[a.CategoryID] = true
+		}
+	}
+	acs := []store.AppCategory{}
+	for _, c := range d.AppCategories {
+		if used[c.ID] { // an empty group would only leak its name
+			acs = append(acs, c)
 		}
 	}
 	cats := []store.Category{}
@@ -91,7 +101,7 @@ func (s *Server) dataFor(r *http.Request) store.Data {
 		c.Bookmarks = bms
 		cats = append(cats, c)
 	}
-	d.Apps, d.Categories = apps, cats
+	d.Apps, d.AppCategories, d.Categories = apps, acs, cats
 	return d
 }
 
@@ -124,24 +134,117 @@ func (s *Server) createApp(w http.ResponseWriter, r *http.Request) (any, error) 
 }
 
 func (s *Server) putApp(w http.ResponseWriter, r *http.Request) (any, error) {
-	var a store.App
-	if err := decode(w, r, &a, maxJSON); err != nil {
+	// A pointer tells "no categoryId sent" (keep the stored one, as old clients omit it) from "".
+	var in struct {
+		store.App
+		CategoryID *string `json:"categoryId"`
+	}
+	if err := decode(w, r, &in, maxJSON); err != nil {
 		return nil, err
 	}
+	a := in.App
 	a.ID = r.PathValue("id")
-	return a, s.store.Update(func(d *store.Data) error { return replace(d.Apps, appID, a.ID, a) })
+	err := s.store.Update(func(d *store.Data) error {
+		switch i := find(d.Apps, appID, a.ID); {
+		case in.CategoryID != nil:
+			a.CategoryID = *in.CategoryID
+		case i >= 0:
+			a.CategoryID = d.Apps[i].CategoryID
+		}
+		return replace(d.Apps, appID, a.ID, a)
+	})
+	return a, err
 }
 
 func (s *Server) deleteApp(w http.ResponseWriter, r *http.Request) (any, error) {
 	return struct{}{}, s.store.Update(func(d *store.Data) error { return remove(&d.Apps, appID, r.PathValue("id")) })
 }
 
+// appOrder is either a plain id list (reorder only) or Groups: app category id ("" = none) -> ordered app ids.
+type appOrder struct {
+	idList
+	Groups map[string][]string `json:"groups"`
+}
+
+// orderApps also moves apps: an app listed under a group takes that group as its category. Unknown group ids fail validation.
 func (s *Server) orderApps(w http.ResponseWriter, r *http.Request) (any, error) {
+	var in appOrder
+	if err := decode(w, r, &in, maxJSON); err != nil {
+		return nil, err
+	}
+	return struct{}{}, s.store.Update(func(d *store.Data) error {
+		ids := in.IDs
+		for _, cid := range slices.Sorted(maps.Keys(in.Groups)) {
+			for _, id := range in.Groups[cid] {
+				if i := find(d.Apps, appID, id); i >= 0 {
+					d.Apps[i].CategoryID = cid
+					ids = append(ids, id)
+				}
+			}
+		}
+		d.Apps = reorder(d.Apps, appID, ids)
+		return nil
+	})
+}
+
+// App categories
+
+func (s *Server) createAppCategory(w http.ResponseWriter, r *http.Request) (any, error) {
+	var c store.AppCategory
+	if err := decode(w, r, &c, maxJSON); err != nil {
+		return nil, err
+	}
+	c.ID = store.NewID()
+	c.Name = strings.TrimSpace(c.Name)
+	if c.Span == "" {
+		c.Span = "full"
+	}
+	return created{c}, s.store.Update(func(d *store.Data) error { d.AppCategories = append(d.AppCategories, c); return nil })
+}
+
+func (s *Server) putAppCategory(w http.ResponseWriter, r *http.Request) (any, error) {
+	var c store.AppCategory
+	if err := decode(w, r, &c, maxJSON); err != nil {
+		return nil, err
+	}
+	c.ID = r.PathValue("id")
+	c.Name = strings.TrimSpace(c.Name)
+	err := s.store.Update(func(d *store.Data) error {
+		i := find(d.AppCategories, acID, c.ID)
+		if i < 0 {
+			return errNotFound
+		}
+		if c.Span == "" {
+			c.Span = d.AppCategories[i].Span
+		}
+		d.AppCategories[i] = c
+		return nil
+	})
+	return c, err
+}
+
+// deleteAppCategory keeps its apps; they become uncategorised.
+func (s *Server) deleteAppCategory(w http.ResponseWriter, r *http.Request) (any, error) {
+	id := r.PathValue("id")
+	return struct{}{}, s.store.Update(func(d *store.Data) error {
+		if err := remove(&d.AppCategories, acID, id); err != nil {
+			return err
+		}
+		for i := range d.Apps {
+			if d.Apps[i].CategoryID == id {
+				d.Apps[i].CategoryID = ""
+			}
+		}
+		return nil
+	})
+}
+
+func (s *Server) orderAppCategories(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in idList
 	if err := decode(w, r, &in, maxJSON); err != nil {
 		return nil, err
 	}
-	return struct{}{}, s.store.Update(func(d *store.Data) error { d.Apps = reorder(d.Apps, appID, in.IDs); return nil })
+	return struct{}{}, s.store.Update(func(d *store.Data) error { d.AppCategories = reorder(d.AppCategories, acID, in.IDs); return nil })
 }
 
 // Categories and bookmarks
@@ -307,7 +410,7 @@ func (s *Server) deleteQuery(w http.ResponseWriter, r *http.Request) (any, error
 			d.Settings.DefaultSearch = "l"
 		}
 		if d.Settings.SecondarySearch == prefix {
-			d.Settings.SecondarySearch = "d"
+			d.Settings.SecondarySearch = "q"
 		}
 		return nil
 	})

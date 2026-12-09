@@ -44,7 +44,7 @@
     & .cat > summary { pointer-events: none; &::after { display: none } }
     & .bm { position: relative; & a { padding-inline: calc(var(--cb) + .3rem) } }
   }
-  .ex.eh, .ex.em, .sbar .eh { display: grid; place-items: center; width: var(--cb); height: var(--cb); padding: 0; border: 0; border-radius: var(--r-ico); background: none; color: var(--muted); cursor: pointer;
+  .ex.eh, .ex.em, .sbar .eh, .gh .eh, .gh .em, .gh .ib { display: grid; place-items: center; width: var(--cb); height: var(--cb); padding: 0; border: 0; border-radius: var(--r-ico); background: none; color: var(--muted); cursor: pointer;
     &:hover, &[aria-expanded=true] { background: var(--fill); color: var(--hl) } }
   .eh { cursor: grab; touch-action: none }
   .card > .ex.eh, .bm > .ex.eh { position: absolute; z-index: 2; left: 0; top: 0 }
@@ -64,22 +64,40 @@
     & button { font: inherit; cursor: pointer }
     & .stl { flex: 1; min-width: 0; display: flex; align-items: center; gap: .25rem; padding-inline: .5rem; border-radius: var(--r-ico); &:hover { background: var(--fill) }
       & input { padding: 0; font: var(--t-headline); color: var(--fg); &::placeholder { color: var(--muted) } } &:has(:focus-visible) { outline: 2px solid var(--hl); outline-offset: -2px } }
-    & .stp { display: flex; align-items: center; padding: 2px; border-radius: var(--r-cap); background: var(--fill);
-      & button { min-width: 2rem; min-height: 2rem; padding: 0; border: 0; border-radius: var(--r-cap); background: none; color: var(--fg); &:hover { background: var(--line) } }
-      & output { min-width: 1.75rem; text-align: center; color: var(--fg); font-variant-numeric: tabular-nums } } }
-  @media (max-width: 899px) { .sbar .seg { display: none } }
-  @media (max-width: 599px) { .sbar .stp { display: none } html.editing .search { display: none } }
+    & .pbtn { margin-left: auto } }
+  .stp { display: flex; align-items: center; padding: 2px; border-radius: var(--r-cap); background: var(--fill);
+    & button { min-width: 2rem; min-height: 2rem; padding: 0; border: 0; border-radius: var(--r-cap); background: none; color: var(--fg); font: var(--t-sub); cursor: pointer; &:hover { background: var(--line) } }
+    & output { min-width: 1.75rem; text-align: center; color: var(--fg); font-variant-numeric: tabular-nums } }
+  /* A capsule showing the current value; it opens a popover (.pp) with the controls. */
+  .pbtn { display: inline-flex; align-items: center; gap: .125rem; min-height: 2rem; padding: 0 .5rem 0 .75rem; border: 0; border-radius: var(--r-cap); background: var(--fill); color: var(--fg); font: var(--t-sub); white-space: nowrap; cursor: pointer;
+    &:hover, &[aria-expanded=true] { background: var(--line) } & .i { width: 1rem; height: 1rem; color: var(--muted) } }
+  .pp { gap: .5rem; min-width: 15rem; padding: .625rem;
+    & .pr { display: flex; align-items: center; justify-content: space-between; gap: 1rem; font: var(--t-sub); color: var(--muted) } }
 
-  /* Jiggle, desynchronised with alternating delays; rotate does not fight the FLIP transform. Reduced motion gets a dashed outline. */
+  /* App category header: grip, name, width, add, more. Quiet until hovered; the grid below is the group's card. */
+  .gh { display: flex; align-items: center; gap: .125rem; min-height: var(--cb); margin-bottom: .375rem; overflow: clip; overflow-clip-margin: .25rem; color: var(--muted);
+    & .gn { flex: 0 1 auto; margin-right: auto; min-width: 0; min-height: var(--cb); padding: 0 .5rem; border: 0; border-radius: var(--r-ico); background: none; color: var(--fg); font: var(--t-headline); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; &:hover { background: var(--fill) } }
+    & .gw { margin-right: .25rem } }
+  html.editing .apps .grp > h3:not(.ex) { display: none }
+  .apps h3.ex { display: flex; align-items: center; min-height: var(--cb); margin: 0 0 .375rem; padding-left: calc(var(--cb) + .625rem) }
+  /* The apps section's own "Add category" tile sits under the groups, as wide as a bookmark tile. */
+  .apps > .ex.add { width: min(100%, 14rem); margin-top: 1.25rem }
+  /* An empty group shows where to drop an app. */
+  html.editing .apps .grid:not(:has(li))::before { content: "Drop apps here"; grid-column: 1 / -1; display: grid; place-items: center; min-height: 3.5rem; border-radius: var(--r-tile); color: var(--muted); font: var(--t-sub) }
+  html.dragging .apps .grid:not(:has(li))::before { border: 1.5px dashed var(--hl); color: var(--hl) }
+  @media (max-width: 899px) { .sbar .w-only, .sbar .wl, .gh .gw { display: none } .pp .pr:has(.seg) { display: none } }
+  @media (max-width: 599px) { .sbar .pbtn { display: none } html.editing .search { display: none } }
+
+  /* Jiggle, desynchronised with alternating delays; rotate does not fight the FLIP transform. Reduced motion gets a hairline outline. */
   @media (prefers-reduced-motion: no-preference) {
     html.editing :is(.app, .cat):not(.ghost, .lifted) { animation: jig .25s ease-in-out infinite alternate; &:nth-child(2n) { animation-delay: -.12s } &:nth-child(3n) { animation-delay: -.07s } }
   }
-  @media (prefers-reduced-motion: reduce) { html.editing :is(.app, .cat):not(.lifted) { outline: 1.5px dashed var(--l3); outline-offset: -1.5px } }
+  @media (prefers-reduced-motion: reduce) { html.editing :is(.app, .cat):not(.lifted) { outline: 1px solid var(--line); outline-offset: -1px } }
   @keyframes jig { from { rotate: -.6deg } to { rotate: .6deg } }
 
   /* Dragging */
   .ghost { position: fixed; left: 0; top: 0; z-index: 50; margin: 0; pointer-events: none; transform-origin: 0 0; opacity: .96; background: var(--panel); box-shadow: 0 20px 40px -12px #000b; border-radius: var(--r-tile); list-style: none }
-  .ghost .ex { display: none }
+  .ghost .ex:not(.gh) { display: none }
   .lifted { opacity: .3; outline: 2px dashed var(--hl); outline-offset: -2px }
   html.dragging { user-select: none; -webkit-user-select: none; cursor: grabbing; & * { cursor: grabbing !important } }
 

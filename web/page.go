@@ -9,6 +9,7 @@ import (
 	"html/template"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -90,10 +91,10 @@ func resolveTheme(name string, custom []store.Theme) (bg, fg, accent, scheme str
 }
 
 type item struct {
-	ID, Name, Desc, Q           string
-	URL                         template.URL
-	Icon                        template.HTML
-	Hidden, Private, Discovered bool
+	ID, Name, Desc, Q, CategoryID string
+	URL                           template.URL
+	Icon                          template.HTML
+	Hidden, Private, Discovered   bool
 }
 
 type cat struct {
@@ -102,12 +103,18 @@ type cat struct {
 	Items           []item
 }
 
+// appGroup is one grid of apps; the first group of a section is the uncategorised one: no id, no name, always full width.
+type appGroup struct {
+	ID, Name, Span string
+	Apps           []item
+}
+
 type sec struct {
 	store.Section
-	Cols int
-	Apps []item
-	Cats []cat
-	Open bool // categories start expanded (up to 3 of them; more collapse on phones)
+	Cols   int
+	Groups []appGroup
+	Cats   []cat
+	Open   bool // categories start expanded (up to 3 of them; more collapse on phones)
 }
 
 type pageView struct {
@@ -120,6 +127,22 @@ type pageView struct {
 	CSSVer                        string
 	Edit, Gear, Search            template.HTML
 	Empty                         bool
+}
+
+// groupApps puts uncategorised apps first, then one group per category in stored order. Anonymous visitors get no empty groups.
+func groupApps(apps []item, cats []store.AppCategory, auth bool) []appGroup {
+	groups := []appGroup{{Span: "full"}}
+	for _, c := range cats {
+		groups = append(groups, appGroup{ID: c.ID, Name: c.Name, Span: c.Span})
+	}
+	for _, a := range apps {
+		i := slices.IndexFunc(groups, func(g appGroup) bool { return g.ID == a.CategoryID })
+		groups[max(i, 0)].Apps = append(groups[max(i, 0)].Apps, a)
+	}
+	if !auth {
+		groups = slices.DeleteFunc(groups, func(g appGroup) bool { return len(g.Apps) == 0 })
+	}
+	return groups
 }
 
 func split(s string) []string { return strings.Split(s, ";") }
@@ -163,8 +186,8 @@ func headerText(s store.Settings, now time.Time) (greeting, dateTime string) {
 
 func (s *Server) searchCfg(d store.Data) template.JS {
 	p := map[string]string{}
-	for _, q := range append(append([]store.Query{}, builtinQueries...), d.Queries...) {
-		if _, dup := p[q.Prefix]; !dup { // like Flame 2, built-ins win over custom prefixes
+	for _, q := range append(append([]store.Query{}, d.Queries...), builtinQueries...) {
+		if _, dup := p[q.Prefix]; !dup { // custom first, so a prefix you already use keeps working when a built-in later takes it
 			p[q.Prefix] = q.Template
 		}
 	}
@@ -187,7 +210,7 @@ func (s *Server) build(r *http.Request) pageView {
 			icon = "application-outline"
 		}
 		apps = append(apps, item{ID: a.ID, Name: a.Name, Desc: a.Description, URL: template.URL(a.URL),
-			Icon: s.icons.Render(icon), Q: strings.ToLower(a.Name + " " + a.Description), Hidden: a.Hidden, Private: !a.Public})
+			Icon: s.icons.Render(icon), Q: strings.ToLower(a.Name + " " + a.Description), CategoryID: a.CategoryID, Hidden: a.Hidden, Private: !a.Public})
 	}
 	if !st.HideApps && (st.DockerApps || st.KubernetesApps) {
 		for _, a := range s.discover(r.Context(), discover.Options{Docker: st.DockerApps, DockerHost: st.DockerHost,
@@ -239,7 +262,7 @@ func (s *Server) build(r *http.Request) pageView {
 			if st.HideApps || (!auth && len(apps) == 0) {
 				continue
 			}
-			sc.Apps = apps
+			sc.Groups = groupApps(apps, d.AppCategories, auth)
 		case "bookmarks":
 			if st.HideCategories || (!auth && len(cats) == 0) {
 				continue

@@ -149,7 +149,7 @@ qs.onclick = run(async e => {
     const q = D.queries.custom[b.dataset.d]
     await api('DELETE', '/api/queries/' + encodeURIComponent(q.prefix))
     D.queries.custom.splice(b.dataset.d, 1)
-    for (const [k, def] of [['defaultSearch', 'l'], ['secondarySearch', 'd']]) if (S[k] === q.prefix) S[k] = def // as the server resets them
+    for (const [k, def] of [['defaultSearch', 'l'], ['secondarySearch', 'q']]) if (S[k] === q.prefix) S[k] = def // as the server resets them
     drawQ()
   }
 })
